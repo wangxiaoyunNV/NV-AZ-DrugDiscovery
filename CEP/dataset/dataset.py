@@ -16,12 +16,20 @@ from sklearn.utils import shuffle as util_shuffle
 # Dataset iterator
 def inf_train_gen(data, batch_size=200):
     print(data)
-    if data == "swissroll":
+    ##################################################################
+    if data == "learned_energy":
+        data = output from train_behavior * output from train_critic # sampled data generated from CEP eq. 28
+        # score_model learns the energy distribution
+        # just call score_model.sample to sample from that energy distribution
+        score_model.sample()
+        return data, (van der waals)
+    ##################################################################
+    elif data == "swissroll":
         print(data)
         data = sklearn.datasets.make_swiss_roll(n_samples=batch_size, noise=1.0)[0]
         data = data.astype("float32")[:, [0, 2]]
         data /= 5
-        return data, np.sum(data**2, axis=-1,keepdims=True) / 9.0
+        return data, np.sum(data**2, axis=-1,keepdims=True) / 9.0 # defines how energy is measured --> squared of euclidean distance --> need to replace with van der waals
     elif data == "circles":
         data = sklearn.datasets.make_circles(n_samples=batch_size, factor=.5, noise=0.08)[0]
         data = data.astype("float32")

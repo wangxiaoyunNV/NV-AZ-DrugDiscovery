@@ -1,0 +1,26 @@
+import torch
+
+# Ligand residue locations: a_i in R^3. Receptor: b_j in R^3
+# Ligand: G_l(x) = -sigma * ln( \sum_i  exp(- ||x - a_i||^2 / sigma)  ), same for G_r(x)
+# Ligand surface: x such that G_l(x) = surface_ct
+# Other properties: G_l(a_i) < 0, G_l(x) = infinity if x is far from all a_i
+# Intersection of ligand and receptor: points x such that G_l(x) < surface_ct && G_r(x) < surface_ct
+# Intersection loss: IL = \avg_i max(0, surface_ct - G_r(a_i)) + \avg_j max(0, surface_ct - G_l(b_j))
+def G_fn(protein_coords, x, sigma):
+    # protein_coords: (n,3) , x: (m,3), output: (m,)
+    e = torch.exp(-torch.sum((protein_coords.view(1, -1, 3) - x.view(-1, 1, 3)) ** 2, dim=2) / float(sigma))  # (m, n)
+    return -sigma * torch.log(1e-3 + e.sum(dim=1))
+
+
+def compute_body_intersection_loss(protein_coords, ligand_coords, sigma, surface_ct):
+    loss = torch.mean(torch.clamp(surface_ct - G_fn(protein_coords, ligand_coords, sigma), min=0))
+    return loss
+
+def compute_batch_clash_loss(protein_pos, pred_ligand_pos, batch_protein, batch_ligand, sigma=25, surface_ct=10):
+    loss_clash = torch.tensor(0., device=protein_pos.device)
+    num_graphs = batch_ligand.max().item() + 1
+    for i in range(num_graphs):
+        p_pos = protein_pos[batch_protein == i]
+        l_pos = pred_ligand_pos[batch_ligand == i]
+        loss_clash += compute_body_intersection_loss(p_pos, l_pos, sigma=sigma, surface_ct=surface_ct)
+    return loss_clash

@@ -84,15 +84,6 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     return x_t
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
-def unbatch_v_traj(ligand_v_traj, n_data, ligand_cum_atoms):
-    all_step_v = [[] for _ in range(n_data)]
-    for v in ligand_v_traj:  # step_i
-        v_array = v.cpu().numpy()
-        for k in range(n_data):
-            all_step_v[k].append(v_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]])
-    all_step_v = [np.stack(step_v) for step_v in all_step_v]  # num_samples * [num_steps, num_atoms_i]
-    return all_step_v
-
 def obtain_x_t_values(diffusion_model, data, num_samples, batch_size=16, pos_only=False, sample_num_atoms='prior', device='cuda:0'): 
     time_list = []
     num_batch = int(np.ceil(num_samples / batch_size))

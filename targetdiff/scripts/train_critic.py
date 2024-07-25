@@ -2,9 +2,11 @@
 
 # use Van Der Waals Heuristic to evaluate energy of each molecule here
 
+# This is Clasifier Guidance --> requires the training of another model on noisy molecules to do classification
+
 ####################
 import torch
-from models.molopt_score_model import ScorePosNet3D
+from models.molopt_score_model import ScorePosNet3D, log_sample_categorical
 from models.energy_predictor import energyPredictor
 
 import argparse
@@ -19,7 +21,15 @@ import utils.train as utils_train
 import utils.transforms as trans
 from torch_geometric.transforms import Compose
 
+from torch_scatter import scatter_sum, scatter_mean
+
 from utils.data import ProteinLigandData, PDBProtein # for VanDerWaals
+
+from datasets import get_dataset # for loading dataset and checkpoint in targetdiff to extract x_t values
+from torch_geometric.data import Batch
+from datasets.pl_data import FOLLOW_BATCH
+import time
+from utils.evaluation import atom_num
 
 def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight):
     # Unpack or compute necessary arugments for forward pass
@@ -53,16 +63,119 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     eps_guided = eps_pred - guidance_weight * energy_grads
 
     # Return the guided noise prediction
-    return eps_guided
+    return eps_guided # single variable output but in practice this guided noise is applied to every element / all 7 elements of x_t
 
 def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, initial_noise, timesteps, desired_energy, guidance_weight): # this trains the model and computes gradient
+    ''' x_t is a dict {
+        protein_pos
+        protein_v
+        batch_protein
+        init_ligand_pos
+        init_ligand_v
+        batch_ligand
+    }
+    '''
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
     for t in range(timesteps):
         x_t.requires_grad_(True) # Enable gradient computation for x_t
         eps_guided = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight)
-        x_t = x_t - eps_guided # Update x_t with the guided noise
+        x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
         x_t = x_t.detach() # Detach x_t to prevent gradient accumulation
     return x_t
+
+### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
+def unbatch_v_traj(ligand_v_traj, n_data, ligand_cum_atoms):
+    all_step_v = [[] for _ in range(n_data)]
+    for v in ligand_v_traj:  # step_i
+        v_array = v.cpu().numpy()
+        for k in range(n_data):
+            all_step_v[k].append(v_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]])
+    all_step_v = [np.stack(step_v) for step_v in all_step_v]  # num_samples * [num_steps, num_atoms_i]
+    return all_step_v
+
+def obtain_x_t_values(diffusion_model, data, num_samples, batch_size=16, pos_only=False, sample_num_atoms='prior', device='cuda:0'): 
+    time_list = []
+    num_batch = int(np.ceil(num_samples / batch_size))
+    current_i = 0
+    for i in tqdm(range(num_batch)):
+        n_data = batch_size if i < num_batch - 1 else num_samples - batch_size * (num_batch - 1) # n_data is set to the batch size for all but the last batch, where it is adjusted to include any remaining samples.
+        batch = Batch.from_data_list([data.clone() for _ in range(n_data)], follow_batch=FOLLOW_BATCH).to(device) # data.clone() creates n_data copies of the original data to form a batch
+
+        # extract ligands
+        t1 = time.time()
+        with torch.no_grad():
+            batch_protein = batch.protein_element_batch
+            if sample_num_atoms == 'prior':
+                pocket_size = atom_num.get_space_size(data.protein_pos.detach().cpu().numpy())
+                ligand_num_atoms = [atom_num.sample_atom_num(pocket_size).astype(int) for _ in range(n_data)]
+                batch_ligand = torch.repeat_interleave(torch.arange(n_data), torch.tensor(ligand_num_atoms)).to(device)
+            elif sample_num_atoms == 'range':
+                ligand_num_atoms = list(range(current_i + 1, current_i + n_data + 1))
+                batch_ligand = torch.repeat_interleave(torch.arange(n_data), torch.tensor(ligand_num_atoms)).to(device)
+            elif sample_num_atoms == 'ref':
+                batch_ligand = batch.ligand_element_batch
+                ligand_num_atoms = scatter_sum(torch.ones_like(batch_ligand), batch_ligand, dim=0).tolist()
+            else:
+                raise ValueError
+            
+            # init ligand pos
+            center_pos = scatter_mean(batch.protein_pos, batch_protein, dim=0)
+            batch_center_pos = center_pos[batch_ligand]
+            init_ligand_pos = batch_center_pos + torch.randn_like(batch_center_pos)
+
+            # init ligand v
+            if pos_only:
+                init_ligand_v = batch.ligand_atom_feature_full
+            else:
+                uniform_logits = torch.zeros(len(batch_ligand), model.num_classes).to(device)
+                init_ligand_v = log_sample_categorical(uniform_logits)
+
+            #### Call energy guidance instead of sampling process ####
+                # Start with noisy molecules
+            # initial_noise = torch.randn((args.batch_size, args.noise_dim)).to(args.device)
+            initial_noise = {
+                'protein_pos': batch.protein_pos,
+                'protein_v': batch.protein_atom_feature.float(),
+                'batch_protein': batch_protein,
+
+                'init_ligand_pos': init_ligand_pos,
+                'init_ligand_v': init_ligand_v,
+                'batch_ligand': batch_ligand,
+            }
+
+            desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
+
+            # Generate molecules with guided diffusion
+            ''' return type is x_t with 7 values 
+            x_t = {
+                protein_pos
+                protein_v
+                batch_protein
+                init_ligand_pos
+                init_ligand_v
+                batch_ligand
+            }
+            ''' 
+            generated_molecules_x_t = diffusion_process_with_energy_guidance( 
+                diffusion_model,
+                energy_predictor,
+                initial_noise, # this must be a tensor that decomposes into 7 features: initial_noise = protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand since it is set to x_t initially
+                timesteps=args.timesteps,
+                desired_energy=desired_energy,
+                guidance_weight=args.guidance_weight
+            )
+
+            # # Example to save generated molecules
+            torch.save(generated_molecules_x_t, os.path.join(ckpt_dir, 'generated_molecules.pt'))
+
+            writer.close()
+
+            #### Rest of output for sampled trajectories ####
+        t2 = time.time()
+        time_list.append(t2 - t1)
+        current_i += n_data
+    return generated_molecules_x_t, time_list
+
 
 # Define necessary arguments
 if __name__ == '__main__':
@@ -80,6 +193,13 @@ if __name__ == '__main__':
     parser.add_argument('--ori_data_path', type=str, default='./data/test_set')
     parser.add_argument('--batch_size', type=int, default=100)
     args = parser.parse_args()
+
+    # for loading dataset and checkpoint of pretrained model for initializing x_t targetdiff params
+    parser.add_argument('config', type=str)
+    parser.add_argument('-i', '--data_id', type=int)
+    parser.add_argument('--device', type=str, default='cuda:0')
+    parser.add_argument('--batch_size', type=int, default=100)
+    parser.add_argument('--result_path', type=str, default='./outputs')
 
     # Load configuration
     config = misc.load_config(args.config)
@@ -104,12 +224,12 @@ if __name__ == '__main__':
         transform_list.append(trans.RandomRotation())
     transform = Compose(transform_list)
 
-    # Model and energy predictor
-    diffusion_model = ScorePosNet3D(
-        config.model,
-        protein_atom_feature_dim=protein_featurizer.feature_dim,
-        ligand_atom_feature_dim=ligand_featurizer.feature_dim
-    ).to(args.device)
+    # # Model and energy predictor
+    # diffusion_model = ScorePosNet3D(
+    #     config.model,
+    #     protein_atom_feature_dim=protein_featurizer.feature_dim,
+    #     ligand_atom_feature_dim=ligand_featurizer.feature_dim
+    # ).to(args.device)
 
     # process arguments that go into energyPredictor() function call
 
@@ -117,6 +237,8 @@ if __name__ == '__main__':
     full_protein_pos = torch.from_numpy(full_protein.to_dict_atom()['pos'].astype(np.float32))
 
     ori_x0 = args.ori_data_path
+    xt = ligand_pos
+    ori_x0 = xt + offset[batch_ligand]
 
     full_batch_protein = torch.arange(n_data).repeat_interleave(len(full_protein_pos)).to(device)
 
@@ -127,27 +249,61 @@ if __name__ == '__main__':
     # call VanDerWaals evaluation with energyPredictor() function
     energy_predictor = energyPredictor(full_protein_pos, ori_x0, full_batch_protein, batch_ligand, energy_drift_opt).to(args.device)
 
-    # Initialize training components
-    optimizer = utils_train.get_optimizer(config.train.optimizer, diffusion_model)
-    scheduler = utils_train.get_scheduler(config.train.scheduler, optimizer)
+    # # Initialize training components --> don't need because we're not training, only sampling
+    # optimizer = utils_train.get_optimizer(config.train.optimizer, diffusion_model)
+    # scheduler = utils_train.get_scheduler(config.train.scheduler, optimizer)
 
-    # Start with noisy molecules
-    initial_noise = torch.randn((args.batch_size, args.noise_dim)).to(args.device)
-    desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
+###########################################################################################
+    ### Inspired by sample_diffusion.py's sample_diffusion_ligand() function to obtain args for diffusion_model() forward pass ###
 
-    # Generate molecules with guided diffusion
-    generated_molecules = diffusion_process_with_energy_guidance(
-        diffusion_model,
-        energy_predictor,
-        initial_noise,
-        timesteps=args.timesteps,
-        desired_energy=desired_energy,
-        guidance_weight=args.guidance_weight
+    # since we're using guidance, just load pre-trained model --> sampling only, not training
+
+    logger = misc.get_logger('sampling')
+
+    # Load config
+    config = misc.load_config(args.config)
+    logger.info(config)
+    misc.seed_all(config.sample.seed)
+
+    # Load checkpoint
+    ckpt = torch.load(config.model.checkpoint, map_location=args.device)
+    logger.info(f"Training Config: {ckpt['config']}")
+
+    # Transforms
+    protein_featurizer = trans.FeaturizeProteinAtom()
+    ligand_atom_mode = ckpt['config'].data.transform.ligand_atom_mode
+    ligand_featurizer = trans.FeaturizeLigandAtom(ligand_atom_mode)
+    transform = Compose([
+        protein_featurizer,
+        ligand_featurizer,
+        trans.FeaturizeLigandBond(),
+    ])
+
+    # Load dataset
+    dataset, subsets = get_dataset(
+        config=ckpt['config'].data,
+        transform=transform
     )
+    train_set, test_set = subsets['train'], subsets['test']
+    logger.info(f'Successfully load the dataset (size: {len(test_set)})!')
 
-    # Example to save generated molecules
-    torch.save(generated_molecules, os.path.join(ckpt_dir, 'generated_molecules.pt'))
-    writer.close()
+    # Load Pretrained Model
+    diffusion_model = ScorePosNet3D(
+        ckpt['config'].model,
+        protein_atom_feature_dim=protein_featurizer.feature_dim,
+        ligand_atom_feature_dim=ligand_featurizer.feature_dim
+    ).to(args.device)
+    diffusion_model.load_state_dict(ckpt['model'])
+    logger.info(f'Successfully load the model! {config.model.checkpoint}')
+
+    data = test_set[args.data_id]
+
+# ---------------------------------------------
+    obtain_x_t_values(diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+
+###########################################################################################
+
+
 
 
 

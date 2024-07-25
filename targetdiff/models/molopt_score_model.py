@@ -337,19 +337,22 @@ class ScorePosNet3D(nn.Module):
             h_protein = torch.cat([h_protein, torch.zeros(len(h_protein), 1).to(h_protein)], -1)
             init_ligand_h = torch.cat([init_ligand_h, torch.ones(len(init_ligand_h), 1).to(h_protein)], -1)
 
-        h_all, pos_all, batch_all, mask_ligand = compose_context(
-            h_protein=h_protein,
+        # this function is called to unify the protein and ligand data into a single context
+        # Feature and Positional Data: Combines features and positions of both proteins and ligands.
+        # Sorting and Masking: Ensures consistent ordering and creates a mask to distinguish ligand atoms from protein atoms.
+        h_all, pos_all, batch_all, mask_ligand = compose_context( 
+            h_protein=h_protein, 
             h_ligand=init_ligand_h,
             pos_protein=protein_pos,
             pos_ligand=init_ligand_pos,
             batch_protein=batch_protein,
             batch_ligand=batch_ligand,
         )
-
-        outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x)
+        # calls forward functions of either of the 2 models: forward(self, h, x, mask_ligand, batch, return_all=False, fix_x=False)
+        outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x) # calls get_refine_net() which creates instance of either (1) UniTransformerO2TwoUpdateGeneral or (2) EGNN neural network to predict final positions of atoms
         final_pos, final_h = outputs['x'], outputs['h']
         final_ligand_pos, final_ligand_h = final_pos[mask_ligand], final_h[mask_ligand]
-        final_ligand_v = self.v_inference(final_ligand_h)
+        final_ligand_v = self.v_inference(final_ligand_h) # compute predicted ligand velocities
 
         preds = {
             'pred_ligand_pos': final_ligand_pos,

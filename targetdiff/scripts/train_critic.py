@@ -6,6 +6,18 @@
 
 ####################
 import torch
+
+import sys
+import os
+import pathlib
+# Add parent directory of the current script to sys.path
+current_dir = pathlib.Path(__file__).resolve().parent
+parent_dir = current_dir.parent
+sys.path.append(str(parent_dir))
+
+# Now print sys.path to verify
+print(sys.path)
+
 from models.molopt_score_model import ScorePosNet3D, log_sample_categorical
 from models.energy_predictor import energyPredictor
 
@@ -23,7 +35,7 @@ from torch_geometric.transforms import Compose
 
 from torch_scatter import scatter_sum, scatter_mean
 
-from utils.data import ProteinLigandData, PDBProtein # for VanDerWaals
+from utils.data import PDBProtein # for VanDerWaals
 
 from datasets import get_dataset # for loading dataset and checkpoint in targetdiff to extract x_t values
 from torch_geometric.data import Batch
@@ -33,8 +45,18 @@ from utils.evaluation import atom_num
 
 def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight):
     # Unpack or compute necessary arugments for forward pass
-    protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand = x_t
     time_step = t
+
+    if isinstance(x_t, dict):
+        protein_pos = x_t['protein_pos']
+        protein_v = x_t['protein_v']
+        batch_protein = x_t['batch_protein']
+        init_ligand_pos = x_t['init_ligand_pos']
+        init_ligand_v = x_t['init_ligand_v']
+        batch_ligand = x_t['batch_ligand']
+    else:
+        # Handle other types accordingly
+        raise TypeError("x_t should be a dictionary containing tensors")
 
     # Forward pass through the diffusion model to get the predicted noise
     eps_pred = diffusion_model(
@@ -48,16 +70,57 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     )
 
     # Compute the predicted x_0 from the predicted noise
-    x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
+    x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
 
     # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
     energy_pred = energy_predictor.vanDerWaals(x_0_pred) # x_0 is the initial data without injected noise 
+    # energy_pred = energy_predictor.vanDerWaals(x_0) # x_0 is the initial data without injected noise 
 
     # Calculate the loss between the predicted energy and the desired energy
-    energy_loss = energy_pred - desired_energy
+    # energy_loss = energy_pred - desired_energy # this should be a neural network
 
     # Calculate the gradients of the energy loss with respect to x_t
-    energy_grads = torch.autograd.grad(energy_loss, x_t, retain_graph=True)[0]
+    # energy_grads = torch.autograd.grad(energy_loss, x_t, retain_graph=True)[0]
+    for key in x_t:
+        if isinstance(x_t[key], torch.Tensor):
+            if x_t[key].dtype not in [torch.float32, torch.float64]:
+                x_t[key] = x_t[key].to(torch.float32)  # Convert to float32
+            x_t[key].requires_grad_(True)
+            print(f"Tensor {key} dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
+
+    # for key in x_t:
+    #     print(f"x_t[{key}]: {x_t[key]}, dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
+
+
+   # Print type of energy_pred
+    print(f"Type of energy_pred: {type(energy_pred)}")
+    
+    # Print the shapes
+    print("Shape of energy_pred:", energy_pred.shape)
+    for key, tensor in x_t.items():
+        print(f"Shape of x_t[{key}]:", tensor.shape)
+
+
+    # Ensure that energy_pred requires gradients
+    energy_pred = torch.tensor(energy_pred, dtype=torch.float32, requires_grad=True)
+
+    # energy_grads = torch.autograd.grad(energy_pred, x_t, retain_graph=True)[0] # no neural network is being trained here, p(x) is loaded from checkpoint and energy function is computed with heuristic
+    # gradient tells you which direction to change the parameters/sample noise in order to decrease the energy loss or vanDerWaals clashes in this case
+    try:
+        energy_grads = torch.autograd.grad(energy_pred, [tensor for tensor in x_t.values()], allow_unused=True)
+        print("Gradients computed successfully")
+    except RuntimeError as e:
+        print(f"Error: {e}")
+
+    # After calculating energy_grads
+    print("Type of energy_grads:", type(energy_grads))
+    # Print contents
+    print("Contents of energy_grads:")
+    if isinstance(energy_grads, (list, dict)):
+        for idx, item in enumerate(energy_grads):
+            print(f"Item {idx}: {item}")
+    else:
+        print(energy_grads)
 
     # Apply guidance: update the predicted noise with the energy gradients
     eps_guided = eps_pred - guidance_weight * energy_grads
@@ -77,7 +140,8 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     '''
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
     for t in range(timesteps):
-        x_t.requires_grad_(True) # Enable gradient computation for x_t
+        x_t['protein_pos'] = torch.tensor(x_t['protein_pos'])
+        x_t['protein_pos'].requires_grad_(True) # Enable gradient computation for x_t
         eps_guided = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight)
         x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
         x_t = x_t.detach() # Detach x_t to prevent gradient accumulation
@@ -134,7 +198,7 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
                 'batch_ligand': batch_ligand,
             }
 
-            energy_predictor = energyPredictor(config, batch.protein_pos, batch_protein, batch_ligand, energy_drift_opt=config.sample.energy_drift).to(args.device) # take energy drift from config file
+            energy_predictor = energyPredictor(config, batch.protein_pos, batch_protein, batch_ligand, energy_drift_opt=config.sample.energy_drift) # take energy drift from config file
 
             desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
 
@@ -182,17 +246,15 @@ if __name__ == '__main__':
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
 
     # for energy heuristic
-    parser.add_argument('config', type=str)
     parser.add_argument('--ori_data_path', type=str, default='./data/test_set')
-    parser.add_argument('--batch_size', type=int, default=100)
-    args = parser.parse_args()
+    # parser.add_argument('--batch_size', type=int, default=100)
 
     # for loading dataset and checkpoint of pretrained model for initializing x_t targetdiff params
-    parser.add_argument('config', type=str)
     parser.add_argument('-i', '--data_id', type=int)
-    parser.add_argument('--device', type=str, default='cuda:0')
-    parser.add_argument('--batch_size', type=int, default=100)
-    parser.add_argument('--result_path', type=str, default='./outputs')
+    # parser.add_argument('--batch_size', type=int, default=100)
+    parser.add_argument('--outdir', type=str, default='./outputs_test')
+
+    args = parser.parse_args()
 
     # Load configuration
     config = misc.load_config(args.config)

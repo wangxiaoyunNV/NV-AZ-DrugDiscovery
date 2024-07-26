@@ -312,8 +312,7 @@ class ScorePosNet3D(nn.Module):
 
     def forward(self, protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand,
                 time_step=None, return_all=False, fix_x=False):
-
-        batch_size = batch_protein.max().item() + 1
+        # batch_size = batch_protein.max().item() + 1
         init_ligand_v = F.one_hot(init_ligand_v, self.num_classes).float()
         # time embedding
         if self.time_emb_dim > 0:
@@ -422,11 +421,38 @@ class ScorePosNet3D(nn.Module):
     # predicts original clean atom positions (x0) from noise (eps) is added in diffusion
     # xt = current noisy ligand positions
     # eps = noise added to data
-    # t = urrent tiem step
+    # t = current time step
     # batch = param used to index into data for each batch in batch-processing
     def _predict_x0_from_eps(self, xt, eps, t, batch): 
-        pos0_from_e = extract(self.sqrt_recip_alphas_cumprod, t, batch) * xt - \
-                      extract(self.sqrt_recipm1_alphas_cumprod, t, batch) * eps
+        print("recip: "+ str(self.sqrt_recip_alphas_cumprod.shape))
+        print(self.sqrt_recip_alphas_cumprod)
+        print("recipm1: " + str(self.sqrt_recipm1_alphas_cumprod.shape))
+        # self.sqrt_recip_alphas_cumprod = torch.tensor([1.0, 0.5, 0.1])  # Example values
+        # self.sqrt_recipm1_alphas_cumprod = torch.tensor([0.9, 0.4, 0.2])  #
+        print(f"t: {t}, batch: {batch}")
+
+        xt_tensor = xt['init_ligand_pos']
+        eps_tensor = eps['pred_ligand_pos']
+
+        print("xt_tensor type: ", type(xt_tensor))
+        print("xt_tensor shape: ", xt_tensor.shape)
+        print("eps type: ", type(eps))
+        print("eps shape: ", eps_tensor.shape)
+
+        ''' 
+        eps is a dict, the result of the forward pass of the ScorePosNet3D model
+        eps = {
+        'pred_ligand_pos': Positions of the ligand atoms.
+        'pred_ligand_v': Velocities of the ligand atoms.
+        'final_h': Final hidden states from the model.
+        'final_ligand_h': Final hidden states for the ligand atoms.
+        'layer_pred_ligand_pos' (if return_all is True): Positions of the ligand atoms at different layers.
+        'layer_pred_ligand_v' (if return_all is True): Velocities of the ligand atoms at different layers.
+        }
+        '''
+
+        pos0_from_e = extract(self.sqrt_recip_alphas_cumprod, t, batch=0) * xt_tensor - \
+                      extract(self.sqrt_recipm1_alphas_cumprod, t, batch=0) * eps_tensor
         return pos0_from_e
 
     def q_pos_posterior(self, x0, xt, t, batch):
@@ -712,5 +738,9 @@ class ScorePosNet3D(nn.Module):
 
 
 def extract(coef, t, batch):
-    out = coef[t][batch]
+    # out = coef[t][batch]
+    if coef.dim() == 2:
+        out = coef[t][batch]
+    elif coef.dim() == 1:
+        out = coef[t]
     return out.unsqueeze(-1)

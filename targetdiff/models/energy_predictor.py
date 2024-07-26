@@ -1,4 +1,18 @@
 import torch
+
+import numpy as np
+
+import sys
+import os
+import pathlib
+# Add parent directory of the current script to sys.path
+current_dir = pathlib.Path(__file__).resolve().parent
+grandparent_dir = current_dir.parent.parent
+sys.path.append(str(grandparent_dir))
+
+# Now print sys.path to verify
+print(sys.path)
+
 from modules.van_der_waals import compute_batch_clash_loss
 from torch_scatter import scatter_mean
 
@@ -11,7 +25,20 @@ class energyPredictor:
         self.batch_ligand = batch_ligand
         self.energy_drift_opt = energy_drift_opt
 
-    def center_pos(protein_pos, ligand_pos, batch_protein, batch_ligand, mode='protein'):
+    def center_pos(self, protein_pos, ligand_pos, batch_protein, batch_ligand, mode='protein'):
+        mode = 'protein'
+        print("mode: " + str(mode))
+
+        print("Type of protein_pos in center_pos():", type(protein_pos))
+        # protein_pos = torch.tensor(protein_pos)
+        # protein_pos = self.protein_pos
+        # Example conversion if protein_pos is a list or numpy array
+        if isinstance(protein_pos, (list, np.ndarray)):
+            protein_pos = torch.tensor(protein_pos, dtype=torch.float32)  # Ensure you specify dtype
+
+        print("Type of protein_pos:", type(protein_pos))
+        print("Type of batch_protein:", type(batch_protein))
+
         if mode == 'none':
             offset = 0.
             pass
@@ -124,10 +151,11 @@ class energyPredictor:
         # heuristic / van der waals equation goes here
 
         # x_0_pred is the initial ligand pos
-
+        print("protein_pos in vanDerWaals():", self.protein_pos)
+        print("Type of protein_pos in vanDerWaals():", type(self.protein_pos))
         # center pos
-        self.center_pos_mode = self.config.center_pos_mode  # ['none', 'protein']
-        protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand, mode=self.center_pos_mode)
+        # self.center_pos_mode = self.config.sample.center_pos_mode  # ['none', 'protein']
+        protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
         
         xt = init_ligand_pos # we skip out on updating gradients of xt, don't treat xt as a learnable neural network
         ori_x0 = xt + offset[self.batch_ligand] # ori_x0 is the actual (not predicted) original ligand position prior to any noise, it is used to calc clash loss as a baseline for comparing how the current ligand position deviates or clashes with the protein pocket

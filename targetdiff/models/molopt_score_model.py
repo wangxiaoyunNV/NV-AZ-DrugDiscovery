@@ -418,8 +418,13 @@ class ScorePosNet3D(nn.Module):
         kl_prior = categorical_kl(log_qxT_prob, log_half_prob)
         kl_prior = scatter_mean(kl_prior, batch, dim=0)
         return kl_prior
-
-    def _predict_x0_from_eps(self, xt, eps, t, batch):
+    
+    # predicts original clean atom positions (x0) from noise (eps) is added in diffusion
+    # xt = current noisy ligand positions
+    # eps = noise added to data
+    # t = urrent tiem step
+    # batch = param used to index into data for each batch in batch-processing
+    def _predict_x0_from_eps(self, xt, eps, t, batch): 
         pos0_from_e = extract(self.sqrt_recip_alphas_cumprod, t, batch) * xt - \
                       extract(self.sqrt_recipm1_alphas_cumprod, t, batch) * eps
         return pos0_from_e
@@ -665,7 +670,7 @@ class ScorePosNet3D(nn.Module):
             # Compute posterior mean and variance
             if self.model_mean_type == 'noise':
                 pred_pos_noise = preds['pred_ligand_pos'] - ligand_pos
-                pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand)
+                pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
                 v0_from_e = preds['pred_ligand_v']
             elif self.model_mean_type == 'C0':
                 pos0_from_e = preds['pred_ligand_pos']

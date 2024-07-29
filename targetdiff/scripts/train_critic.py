@@ -44,7 +44,7 @@ import time
 from utils.evaluation import atom_num
 
 def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight):
-    # Unpack or compute necessary arugments for forward pass
+    # Unpack or compute necessary arguments for forward pass
     time_step = t
 
     if isinstance(x_t, dict):
@@ -71,10 +71,21 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
 
     # Compute the predicted x_0 from the predicted noise
     x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
-
+    for key, tensor in x_t.items():
+        print(f"Value of x_0_pred[{key}]:", tensor)
     # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
-    energy_pred = energy_predictor.vanDerWaals(x_0_pred) # x_0 is the initial data without injected noise 
+    energy_pred = energy_predictor.vanDerWaals(x_0_pred).requires_grad_() # x_0 is the initial data without injected noise 
     # energy_pred = energy_predictor.vanDerWaals(x_0) # x_0 is the initial data without injected noise 
+
+    print("energy_pred is: " + str(energy_pred))
+
+    # Print type of energy_pred
+    print(f"Type of energy_pred: {type(energy_pred)}")
+    
+    # Print the shapes
+    print("Shape of energy_pred:", energy_pred.shape)
+    for key, tensor in x_t.items():
+        print(f"Shape of x_t[{key}]:", tensor.shape)
 
     # Calculate the loss between the predicted energy and the desired energy
     # energy_loss = energy_pred - desired_energy # this should be a neural network
@@ -91,36 +102,152 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     # for key in x_t:
     #     print(f"x_t[{key}]: {x_t[key]}, dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
 
-
-   # Print type of energy_pred
-    print(f"Type of energy_pred: {type(energy_pred)}")
-    
-    # Print the shapes
-    print("Shape of energy_pred:", energy_pred.shape)
-    for key, tensor in x_t.items():
-        print(f"Shape of x_t[{key}]:", tensor.shape)
-
-
-    # Ensure that energy_pred requires gradients
-    energy_pred = torch.tensor(energy_pred, dtype=torch.float32, requires_grad=True)
-
     # energy_grads = torch.autograd.grad(energy_pred, x_t, retain_graph=True)[0] # no neural network is being trained here, p(x) is loaded from checkpoint and energy function is computed with heuristic
     # gradient tells you which direction to change the parameters/sample noise in order to decrease the energy loss or vanDerWaals clashes in this case
+    
+    energy_pred.backward()
+    # Print .grad attributes after backward pass
+    print("\nGradients of tensors in x_t after backward pass:")
+    for key, tensor in x_t.items():
+        if tensor.grad is not None:
+            print(f"x_t[{key}].grad: {tensor.grad}")
+        else:
+            print(f"x_t[{key}].grad is None")
+
+    print("Shape of energy_pred:", (energy_pred.shape))
+    # Print the gradients of energy_pred (if needed)
+    if energy_pred.grad is not None:
+        print(f"\nenergy_pred.grad: {energy_pred.grad}")
+    else:
+        print(f"energy_pred.grad is None")
+
     try:
         energy_grads = torch.autograd.grad(energy_pred, [tensor for tensor in x_t.values()], allow_unused=True)
         print("Gradients computed successfully")
     except RuntimeError as e:
         print(f"Error: {e}")
 
+    # # Define a function to compute the output
+    # def func(x_t_dict):
+    #     protein_pos = x_t_dict['protein_pos']
+    #     protein_v = x_t_dict['protein_v']
+    #     batch_protein = x_t_dict['batch_protein']
+    #     init_ligand_pos = x_t_dict['init_ligand_pos']
+    #     init_ligand_v = x_t_dict['init_ligand_v']
+    #     batch_ligand = x_t_dict['batch_ligand']
+
+    #     # Assuming you have a diffusion model and energy predictor
+    #     eps_pred = diffusion_model(
+    #         protein_pos=protein_pos,
+    #         protein_v=protein_v,
+    #         batch_protein=batch_protein,
+    #         init_ligand_pos=init_ligand_pos,
+    #         init_ligand_v=init_ligand_v,
+    #         batch_ligand=batch_ligand,
+    #         time_step=t
+    #     )
+    #     x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand)
+    #     energy_pred = energy_predictor.vanDerWaals(x_0_pred).requires_grad_() 
+    #     return energy_pred
+
+
+    # # Create inputs for which gradients need to be computed
+    # inputs = [x_t[key] for key in x_t]
+
+    # # Define the gradient function
+    # grad_fn = torch.func.grad(
+    #     func=lambda: func(x_t),  # Use a lambda to pass arguments to func
+    #     argnums=0,
+    #     has_aux=False
+    # )
+
+    # # Compute the gradients
+    # gradients = grad_fn(
+    #     inputs=inputs,
+    #     grad_outputs=torch.ones_like(energy_pred)  # Adjust based on your needs
+    # )
+
+    # print("Gradients:", gradients)
+
+
+    # # Debugging: Print the contents of gradients
+    # print("Contents of energy_grads:")
+    # if isinstance(energy_grads, (list, tuple)):
+    #     for idx, item in enumerate(energy_grads):
+    #         if item is not None:
+    #             if torch.isnan(item).any():
+    #                 print(f"Item {idx} (Tensor with NaN values):")
+    #             else:
+    #                 print(f"Item {idx} (Tensor): {item}")
+    #         else:
+    #             print(f"Item {idx} (Non-Tensor): {type(item)}")
+    # else:
+    #     if torch.isnan(energy_grads).any():
+    #         print("energy_grads (Tensor with NaN values):")
+    #     else:
+    #         print("energy_grads (Tensor):", energy_grads)
+
+
+
     # After calculating energy_grads
     print("Type of energy_grads:", type(energy_grads))
     # Print contents
     print("Contents of energy_grads:")
-    if isinstance(energy_grads, (list, dict)):
+    # if isinstance(energy_grads, (list, dict)):
+    #     for idx, item in enumerate(energy_grads):
+    #         print(f"Item {idx}: {item}")
+    # else:
+    #     print(energy_grads)
+
+    if isinstance(energy_grads, (list, tuple, dict)):
         for idx, item in enumerate(energy_grads):
-            print(f"Item {idx}: {item}")
+            if isinstance(item, torch.Tensor):
+                if torch.isnan(item).any():
+                    print(f"Item {idx} (Tensor):")
+                    print(f"  Contains NaN values.")
+                    # Optionally, print the tensor values and their NaN status
+                    for i in range(item.numel()):
+                        value = item.flatten()[i]
+                        is_nan = torch.isnan(value).item()
+                        print(f"  Element {i}: {value.item()} (NaN: {is_nan})")
+                else:
+                    print(f"Item {idx} (Tensor):")
+                    print(f"  Does not contain NaN values.")
+            else:
+                # Attempt to convert non-tensor items to tensor for NaN check
+                try:
+                    item_tensor = torch.tensor(item)
+                    if torch.isnan(item_tensor).any():
+                        print(f"Item {idx} (Converted to Tensor):")
+                        print(f"  Contains NaN values.")
+                        # Optionally, print the tensor values and their NaN status
+                        for i in range(item_tensor.numel()):
+                            value = item_tensor.flatten()[i]
+                            is_nan = torch.isnan(value).item()
+                            print(f"  Element {i}: {value.item()} (NaN: {is_nan})")
+                    else:
+                        print(f"Item {idx} (Converted to Tensor):")
+                        print(f"  Does not contain NaN values.")
+                except Exception as e:
+                    # Handle cases where conversion to tensor fails
+                    print(f"Item {idx} (Non-Tensor): {type(item)}")
+                    print(f"  Could not convert to tensor for NaN check. Error: {e}")
     else:
-        print(energy_grads)
+        # Handle the case where energy_grads is neither a list, tuple, nor dict
+        if isinstance(energy_grads, torch.Tensor):
+            if torch.isnan(energy_grads).any():
+                print(f"energy_grads (Tensor):")
+                print(f"  Contains NaN values.")
+                # Optionally, print the tensor values and their NaN status
+                for i in range(energy_grads.numel()):
+                    value = energy_grads.flatten()[i]
+                    is_nan = torch.isnan(value).item()
+                    print(f"  Element {i}: {value.item()} (NaN: {is_nan})")
+            else:
+                print(f"energy_grads (Tensor):")
+                print(f"  Does not contain NaN values.")
+        else:
+            print(f"energy_grads (Non-Tensor): {energy_grads}")
 
     # Apply guidance: update the predicted noise with the energy gradients
     eps_guided = eps_pred - guidance_weight * energy_grads
@@ -161,7 +288,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
         with torch.no_grad():
             batch_protein = batch.protein_element_batch
             if sample_num_atoms == 'prior':
-                pocket_size = atom_num.get_space_size(data.protein_pos.detach().cpu().numpy())
+                pocket_size = atom_num.get_space_size(data.protein_pos.detach().cpu().numpy()) # why detach() here ??
+                # pocket_size = atom_num.get_space_size(data.protein_pos.cpu().numpy())
                 ligand_num_atoms = [atom_num.sample_atom_num(pocket_size).astype(int) for _ in range(n_data)]
                 batch_ligand = torch.repeat_interleave(torch.arange(n_data), torch.tensor(ligand_num_atoms)).to(device)
             elif sample_num_atoms == 'range':

@@ -58,6 +58,15 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
         # Handle other types accordingly
         raise TypeError("x_t should be a dictionary containing tensors")
 
+    # Calculate the gradients of the energy loss with respect to x_t
+    # energy_grads = torch.autograd.grad(energy_loss, x_t, retain_graph=True)[0]
+    for key in x_t:
+        if isinstance(x_t[key], torch.Tensor):
+            if x_t[key].dtype not in [torch.float32, torch.float64]:
+                x_t[key] = x_t[key].to(torch.float32)  # Convert to float32
+            x_t[key].requires_grad_(True)
+            print(f"Tensor {key} dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
+
     # Forward pass through the diffusion model to get the predicted noise
     eps_pred = diffusion_model(
         protein_pos=protein_pos,
@@ -68,6 +77,9 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
         batch_ligand=batch_ligand,
         time_step=time_step
     )
+
+    for key, tensor in eps_pred.items():
+        print(f"tensor in eps_pred[{key}]: {tensor}")
 
     # Compute the predicted x_0 from the predicted noise
     x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
@@ -89,15 +101,6 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
 
     # Calculate the loss between the predicted energy and the desired energy
     # energy_loss = energy_pred - desired_energy # this should be a neural network
-
-    # Calculate the gradients of the energy loss with respect to x_t
-    # energy_grads = torch.autograd.grad(energy_loss, x_t, retain_graph=True)[0]
-    for key in x_t:
-        if isinstance(x_t[key], torch.Tensor):
-            if x_t[key].dtype not in [torch.float32, torch.float64]:
-                x_t[key] = x_t[key].to(torch.float32)  # Convert to float32
-            x_t[key].requires_grad_(True)
-            print(f"Tensor {key} dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
 
     # for key in x_t:
     #     print(f"x_t[{key}]: {x_t[key]}, dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
@@ -267,8 +270,10 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     '''
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
     for t in range(timesteps):
-        x_t['protein_pos'] = torch.tensor(x_t['protein_pos'])
-        x_t['protein_pos'].requires_grad_(True) # Enable gradient computation for x_t
+        # x_t['protein_pos'] = torch.tensor(x_t['protein_pos'])
+        # x_t['protein_pos'].requires_grad_(True) # Enable gradient computation for x_t
+        x_t['init_ligand_pos'] = torch.tensor(x_t['init_ligand_pos'])
+        x_t['init_ligand_pos'].requires_grad_(True) # Enable gradient computation for x_t
         eps_guided = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight)
         x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
         x_t = x_t.detach() # Detach x_t to prevent gradient accumulation

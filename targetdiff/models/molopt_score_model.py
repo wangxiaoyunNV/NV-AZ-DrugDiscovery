@@ -311,7 +311,7 @@ class ScorePosNet3D(nn.Module):
         )
 
     def forward(self, protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand,
-                time_step=None, return_all=False, fix_x=False):
+                    time_step=None, return_all=False, fix_x=False):
 
         print(f"forward 1 protein_pos: {protein_pos.requires_grad}")
         print(f"forward 1 protein_v: {protein_v.requires_grad}")
@@ -320,32 +320,31 @@ class ScorePosNet3D(nn.Module):
         print(f"forward 1 init_ligand_v: {init_ligand_v.requires_grad}")
         print(f"forward 1 batch_ligand: {batch_ligand.requires_grad}")
 
-########################## Gradient messed up here #############################
-        # Ensure init_ligand_v is of type torch.long
-        init_ligand_v = init_ligand_v.to(torch.long) # somehow this messes up gradient and sets gradient to False for init_ligand_v
+        # Ensure init_ligand_v is of type torch.long but do not affect gradients here
+        init_ligand_v_long = init_ligand_v.to(torch.long)
 
-        # batch_size = batch_protein.max().item() + 1
-        init_ligand_v = F.one_hot(init_ligand_v, self.num_classes).float() # one_hot requires init_ligand_v to be a long so it needs the line above
+        # One-hot encoding is applied separately --> to avoid breaking gradient graph
+        init_ligand_v_one_hot = F.one_hot(init_ligand_v_long, self.num_classes).float()
+        
+        # Ensure gradients are enabled for tensors that need them
+        init_ligand_v_one_hot.requires_grad_(True)
 
-        init_ligand_v = init_ligand_v.to(torch.float32)
-        init_ligand_v.requires_grad_(True)
-################################################################################
-
-        # time embedding
+        # Process time embeddings if needed
         if self.time_emb_dim > 0:
             if self.time_emb_mode == 'simple':
                 input_ligand_feat = torch.cat([
-                    init_ligand_v,
+                    init_ligand_v_one_hot,
                     (time_step / self.num_timesteps)[batch_ligand].unsqueeze(-1)
                 ], -1)
             elif self.time_emb_mode == 'sin':
                 time_feat = self.time_emb(time_step)
-                input_ligand_feat = torch.cat([init_ligand_v, time_feat], -1)
+                input_ligand_feat = torch.cat([init_ligand_v_one_hot, time_feat], -1)
             else:
                 raise NotImplementedError
         else:
-            input_ligand_feat = init_ligand_v
+            input_ligand_feat = init_ligand_v_one_hot
 
+        # Ensure protein and ligand embeddings
         h_protein = self.protein_atom_emb(protein_v)
         init_ligand_h = self.ligand_atom_emb(input_ligand_feat)
 
@@ -359,10 +358,8 @@ class ScorePosNet3D(nn.Module):
         print(f"forward 2 init_ligand_pos requires grad: {init_ligand_pos.requires_grad}")
         print(f"forward 2 init_ligand_v requires grad: {init_ligand_v.requires_grad}")
         print(f"forward 2 batch_ligand requires grad: {batch_ligand.requires_grad}")
-        
-        # this function is called to unify the protein and ligand data into a single context
-        # Feature and Positional Data: Combines features and positions of both proteins and ligands.
-        # Sorting and Masking: Ensures consistent ordering and creates a mask to distinguish ligand atoms from protein atoms.
+
+        # Combine context
         h_all, pos_all, batch_all, mask_ligand = compose_context( 
             h_protein=h_protein, 
             h_ligand=init_ligand_h,
@@ -379,11 +376,11 @@ class ScorePosNet3D(nn.Module):
         print(f"forward 3 init_ligand_v requires grad: {init_ligand_v.requires_grad}")
         print(f"forward 3 batch_ligand requires grad: {batch_ligand.requires_grad}")
 
-        # calls forward functions of either of the 2 models: forward(self, h, x, mask_ligand, batch, return_all=False, fix_x=False)
-        outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x) # calls get_refine_net() which creates instance of either (1) UniTransformerO2TwoUpdateGeneral or (2) EGNN neural network to predict final positions of atoms
+        # Refine net call
+        outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x)
         final_pos, final_h = outputs['x'], outputs['h']
         final_ligand_pos, final_ligand_h = final_pos[mask_ligand], final_h[mask_ligand]
-        final_ligand_v = self.v_inference(final_ligand_h) # compute predicted ligand velocities
+        final_ligand_v = self.v_inference(final_ligand_h)
 
         preds = {
             'pred_ligand_pos': final_ligand_pos,
@@ -399,6 +396,7 @@ class ScorePosNet3D(nn.Module):
                 'layer_pred_ligand_pos': final_all_ligand_pos,
                 'layer_pred_ligand_v': final_all_ligand_v
             })
+
         print(f"forward 4 protein_pos requires grad: {protein_pos.requires_grad}")
         print(f"forward 4 protein_v requires grad: {protein_v.requires_grad}")
         print(f"forward 4 batch_protein requires grad: {batch_protein.requires_grad}")
@@ -407,6 +405,7 @@ class ScorePosNet3D(nn.Module):
         print(f"forward 4 batch_ligand requires grad: {batch_ligand.requires_grad}")
 
         return preds
+
 
     # atom type diffusion process
     def q_v_pred_one_timestep(self, log_vt_1, t, batch):

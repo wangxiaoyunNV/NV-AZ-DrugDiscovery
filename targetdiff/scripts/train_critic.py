@@ -47,12 +47,12 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     # Unpack or compute necessary arguments for forward pass
     time_step = t
 
-    for key in x_t:
-        if isinstance(x_t[key], torch.Tensor):
-            if x_t[key].dtype not in [torch.float32, torch.float64]:
-                x_t[key] = x_t[key].to(torch.float32)  # Convert to float32
-            x_t[key].requires_grad_(True)
-            print(f"Tensor {key} dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
+    # for key in x_t:
+    #     if isinstance(x_t[key], torch.Tensor):
+    #         if x_t[key].dtype not in [torch.float32, torch.float64]:
+    #             x_t[key] = x_t[key].to(torch.float32)  # Convert to float32
+    #         x_t[key].requires_grad_(True)
+    #         print(f"Tensor {key} dtype: {x_t[key].dtype}, requires_grad: {x_t[key].requires_grad}")
 
     if isinstance(x_t, dict):
         protein_pos = x_t['protein_pos']
@@ -128,6 +128,13 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     # gradient tells you which direction to change the parameters/sample noise in order to decrease the energy loss or vanDerWaals clashes in this case
     
 ################################################################
+    print(f"before backward_pass protein_pos: {protein_pos.requires_grad}")
+    print(f"before backward_pass protein_v: {protein_v.requires_grad}")
+    print(f"before backward_pass batch_protein: {batch_protein.requires_grad}")
+    print(f"before backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
+    print(f"before backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
+    print(f"before backward_pass batch_ligand: {batch_ligand.requires_grad}")
+
     energy_pred.backward()
     print("Shape of energy_pred:", (energy_pred.shape))
     # Print the gradients of energy_pred (if needed)
@@ -135,6 +142,13 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
         print(f"\nenergy_pred.grad: {energy_pred.grad}")
     else:
         print(f"energy_pred.grad is None")
+
+    print(f"after backward_pass protein_pos: {protein_pos.requires_grad}")
+    print(f"after backward_pass protein_v: {protein_v.requires_grad}")
+    print(f"after backward_pass batch_protein: {batch_protein.requires_grad}")
+    print(f"after backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
+    print(f"after backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
+    print(f"after backward_pass batch_ligand: {batch_ligand.requires_grad}")
 
     energy_grads = {}
     # Print gradients of tensors in x_t after backward pass and store them in the dictionary
@@ -147,9 +161,9 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
             print(f"x_t[{key}].grad is None")
             energy_grads[key] = None
 
-    # Print the gradient dictionary
-    print("\nenergy_grads dictionary:")
-    print(energy_grads)
+    # # Print the gradient dictionary
+    # print("\nenergy_grads dictionary:")
+    # print(energy_grads)
 ####################################################
     ''' energy_grads = {
         protein_pos
@@ -178,7 +192,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     '''
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
     for t in range(timesteps):
-        print("time: " + t)
+        print("time: " + str(t))
         # x_t['protein_pos'] = torch.tensor(x_t['protein_pos'])
         # x_t['protein_pos'].requires_grad_(True) # Enable gradient computation for x_t
         x_t['init_ligand_pos'] = torch.tensor(x_t['init_ligand_pos'])

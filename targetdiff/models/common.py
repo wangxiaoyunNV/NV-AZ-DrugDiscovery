@@ -147,6 +147,14 @@ def compose_context(h_protein, h_ligand, pos_protein, pos_ligand, batch_protein,
     batch_ctx = batch_ctx[sort_idx]
     h_ctx = torch.cat([h_protein, h_ligand], dim=0)[sort_idx]  # (N_protein+N_ligand, H)
     pos_ctx = torch.cat([pos_protein, pos_ligand], dim=0)[sort_idx]  # (N_protein+N_ligand, 3)
+    print(f"enable compose: {torch.is_grad_enabled()}")
+    
+    # print(f"pos_ctx_requires_grad: {pos_ctx.requires_grad}")
+    # # print(f"pos_ctx: {pos_ctx}")
+    # print(f"pos_protein_requires_grad: {pos_protein.requires_grad}")
+    # # print(f"pos_protein: {pos_protein}")
+    # print(f"pos_ligand_requires_grad: {pos_ligand.requires_grad}")
+    # # print(f"pos_ligand: {pos_ligand}")
 
     print(f"compose_context 3 protein_pos requires grad: {h_protein.requires_grad}")
     print(f"compose_context 3 protein_v requires grad: {h_ligand.requires_grad}")

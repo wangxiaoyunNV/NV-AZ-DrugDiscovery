@@ -371,7 +371,7 @@ class ScorePosNet3D(nn.Module):
             batch_ligand=batch_ligand,
         )
 
-        print(f"pos_all: {pos_all.requires_grad}")
+        print(f"pos_all_requires_grad: {pos_all.requires_grad}")
 
         print(f"forward 3 protein_pos requires grad: {protein_pos.requires_grad}")
         print(f"forward 3 protein_v requires grad: {protein_v.requires_grad}")

@@ -312,8 +312,25 @@ class ScorePosNet3D(nn.Module):
 
     def forward(self, protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand,
                 time_step=None, return_all=False, fix_x=False):
+
+        print(f"forward 1 protein_pos: {protein_pos.requires_grad}")
+        print(f"forward 1 protein_v: {protein_v.requires_grad}")
+        print(f"forward 1 batch_protein: {batch_protein.requires_grad}")
+        print(f"forward 1 init_ligand_pos: {init_ligand_pos.requires_grad}")
+        print(f"forward 1 init_ligand_v: {init_ligand_v.requires_grad}")
+        print(f"forward 1 batch_ligand: {batch_ligand.requires_grad}")
+
+########################## Gradient messed up here #############################
+        # Ensure init_ligand_v is of type torch.long
+        init_ligand_v = init_ligand_v.to(torch.long) # somehow this messes up gradient and sets gradient to False for init_ligand_v
+
         # batch_size = batch_protein.max().item() + 1
-        init_ligand_v = F.one_hot(init_ligand_v, self.num_classes).float()
+        init_ligand_v = F.one_hot(init_ligand_v, self.num_classes).float() # one_hot requires init_ligand_v to be a long so it needs the line above
+
+        init_ligand_v = init_ligand_v.to(torch.float32)
+        init_ligand_v.requires_grad_(True)
+################################################################################
+
         # time embedding
         if self.time_emb_dim > 0:
             if self.time_emb_mode == 'simple':
@@ -336,6 +353,13 @@ class ScorePosNet3D(nn.Module):
             h_protein = torch.cat([h_protein, torch.zeros(len(h_protein), 1).to(h_protein)], -1)
             init_ligand_h = torch.cat([init_ligand_h, torch.ones(len(init_ligand_h), 1).to(h_protein)], -1)
 
+        print(f"forward 2 protein_pos requires grad: {protein_pos.requires_grad}")
+        print(f"forward 2 protein_v requires grad: {protein_v.requires_grad}")
+        print(f"forward 2 batch_protein requires grad: {batch_protein.requires_grad}")
+        print(f"forward 2 init_ligand_pos requires grad: {init_ligand_pos.requires_grad}")
+        print(f"forward 2 init_ligand_v requires grad: {init_ligand_v.requires_grad}")
+        print(f"forward 2 batch_ligand requires grad: {batch_ligand.requires_grad}")
+        
         # this function is called to unify the protein and ligand data into a single context
         # Feature and Positional Data: Combines features and positions of both proteins and ligands.
         # Sorting and Masking: Ensures consistent ordering and creates a mask to distinguish ligand atoms from protein atoms.
@@ -347,6 +371,14 @@ class ScorePosNet3D(nn.Module):
             batch_protein=batch_protein,
             batch_ligand=batch_ligand,
         )
+
+        print(f"forward 3 protein_pos requires grad: {protein_pos.requires_grad}")
+        print(f"forward 3 protein_v requires grad: {protein_v.requires_grad}")
+        print(f"forward 3 batch_protein requires grad: {batch_protein.requires_grad}")
+        print(f"forward 3 init_ligand_pos requires grad: {init_ligand_pos.requires_grad}")
+        print(f"forward 3 init_ligand_v requires grad: {init_ligand_v.requires_grad}")
+        print(f"forward 3 batch_ligand requires grad: {batch_ligand.requires_grad}")
+
         # calls forward functions of either of the 2 models: forward(self, h, x, mask_ligand, batch, return_all=False, fix_x=False)
         outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x) # calls get_refine_net() which creates instance of either (1) UniTransformerO2TwoUpdateGeneral or (2) EGNN neural network to predict final positions of atoms
         final_pos, final_h = outputs['x'], outputs['h']
@@ -367,6 +399,13 @@ class ScorePosNet3D(nn.Module):
                 'layer_pred_ligand_pos': final_all_ligand_pos,
                 'layer_pred_ligand_v': final_all_ligand_v
             })
+        print(f"forward 4 protein_pos requires grad: {protein_pos.requires_grad}")
+        print(f"forward 4 protein_v requires grad: {protein_v.requires_grad}")
+        print(f"forward 4 batch_protein requires grad: {batch_protein.requires_grad}")
+        print(f"forward 4 init_ligand_pos requires grad: {init_ligand_pos.requires_grad}")
+        print(f"forward 4 init_ligand_v requires grad: {init_ligand_v.requires_grad}")
+        print(f"forward 4 batch_ligand requires grad: {batch_ligand.requires_grad}")
+
         return preds
 
     # atom type diffusion process

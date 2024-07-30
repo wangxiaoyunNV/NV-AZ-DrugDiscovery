@@ -313,6 +313,8 @@ class ScorePosNet3D(nn.Module):
     def forward(self, protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand,
                     time_step=None, return_all=False, fix_x=False):
 
+        print(f"enable forward: {torch.is_grad_enabled()}")
+
         print(f"forward 1 protein_pos: {protein_pos.requires_grad}")
         print(f"forward 1 protein_v: {protein_v.requires_grad}")
         print(f"forward 1 batch_protein: {batch_protein.requires_grad}")
@@ -326,8 +328,8 @@ class ScorePosNet3D(nn.Module):
         # One-hot encoding is applied separately --> to avoid breaking gradient graph
         init_ligand_v_one_hot = F.one_hot(init_ligand_v_long, self.num_classes).float()
         
-        # Ensure gradients are enabled for tensors that need them
-        init_ligand_v_one_hot.requires_grad_(True)
+        # # Ensure gradients are enabled for tensors that need them
+        # init_ligand_v_one_hot.requires_grad_(True)
 
         # Process time embeddings if needed
         if self.time_emb_dim > 0:
@@ -368,6 +370,8 @@ class ScorePosNet3D(nn.Module):
             batch_protein=batch_protein,
             batch_ligand=batch_ligand,
         )
+
+        print(f"pos_all: {pos_all.requires_grad}")
 
         print(f"forward 3 protein_pos requires grad: {protein_pos.requires_grad}")
         print(f"forward 3 protein_v requires grad: {protein_v.requires_grad}")

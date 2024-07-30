@@ -75,6 +75,7 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     print(f"before eps 1 init_ligand_v: {init_ligand_v.requires_grad}")
     print(f"before eps 1 batch_ligand: {batch_ligand.requires_grad}")
 
+    print(f"enable critic: {torch.is_grad_enabled()}")
     # Forward pass through the diffusion model to get the predicted noise
     eps_pred = diffusion_model(
         protein_pos=protein_pos,
@@ -317,65 +318,67 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
                 ligand_num_atoms = scatter_sum(torch.ones_like(batch_ligand), batch_ligand, dim=0).tolist()
             else:
                 raise ValueError
-            
-            # init ligand pos
-            center_pos = scatter_mean(batch.protein_pos, batch_protein, dim=0)
-            batch_center_pos = center_pos[batch_ligand]
-            init_ligand_pos = batch_center_pos + torch.randn_like(batch_center_pos)
+        
+        # init ligand pos
+        center_pos = scatter_mean(batch.protein_pos, batch_protein, dim=0)
+        batch_center_pos = center_pos[batch_ligand]
+        init_ligand_pos = batch_center_pos + torch.randn_like(batch_center_pos)
 
-            # init ligand v
-            if pos_only:
-                init_ligand_v = batch.ligand_atom_feature_full
-            else:
-                uniform_logits = torch.zeros(len(batch_ligand), diffusion_model.num_classes).to(device)
-                init_ligand_v = log_sample_categorical(uniform_logits)
+        # init ligand v
+        if pos_only:
+            init_ligand_v = batch.ligand_atom_feature_full
+        else:
+            uniform_logits = torch.zeros(len(batch_ligand), diffusion_model.num_classes).to(device)
+            init_ligand_v = log_sample_categorical(uniform_logits)
 
-            #### Call energy guidance instead of sampling process ####
-                # Start with noisy molecules
-            # initial_noise = torch.randn((args.batch_size, args.noise_dim)).to(args.device)
-            initial_noise = {
-                'protein_pos': batch.protein_pos,
-                'protein_v': batch.protein_atom_feature.float(),
-                'batch_protein': batch_protein,
+        #### Call energy guidance instead of sampling process ####
+            # Start with noisy molecules
+        # initial_noise = torch.randn((args.batch_size, args.noise_dim)).to(args.device)
+        initial_noise = {
+            'protein_pos': batch.protein_pos,
+            'protein_v': batch.protein_atom_feature.float(),
+            'batch_protein': batch_protein,
 
-                'init_ligand_pos': init_ligand_pos,
-                'init_ligand_v': init_ligand_v,
-                'batch_ligand': batch_ligand,
-            }
+            'init_ligand_pos': init_ligand_pos,
+            'init_ligand_v': init_ligand_v,
+            'batch_ligand': batch_ligand,
+        }
 
-            energy_predictor = energyPredictor(config, batch.protein_pos, batch_protein, batch_ligand, energy_drift_opt=config.sample.energy_drift) # take energy drift from config file
+        energy_predictor = energyPredictor(config, batch.protein_pos, batch_protein, batch_ligand, energy_drift_opt=config.sample.energy_drift) # take energy drift from config file
 
-            desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
+        desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
 
-            # Generate molecules with guided diffusion
-            ''' return type is x_t with 7 values 
-            x_t = {
-                protein_pos
-                protein_v
-                batch_protein
-                init_ligand_pos
-                init_ligand_v
-                batch_ligand
-            }
-            ''' 
-            generated_molecules_x_t = diffusion_process_with_energy_guidance( 
-                diffusion_model,
-                energy_predictor,
-                initial_noise, # this must be a tensor that decomposes into 7 features: initial_noise = protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand since it is set to x_t initially
-                timesteps=args.timesteps,
-                desired_energy=desired_energy,
-                guidance_weight=args.guidance_weight
-            )
+        # Generate molecules with guided diffusion
+        ''' return type is x_t with 7 values 
+        x_t = {
+            protein_pos
+            protein_v
+            batch_protein
+            init_ligand_pos
+            init_ligand_v
+            batch_ligand
+        }
+        ''' 
+        generated_molecules_x_t = diffusion_process_with_energy_guidance( 
+            diffusion_model,
+            energy_predictor,
+            initial_noise, # this must be a tensor that decomposes into 7 features: initial_noise = protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand since it is set to x_t initially
+            timesteps=args.timesteps,
+            desired_energy=desired_energy,
+            guidance_weight=args.guidance_weight
+        )
 
-            # # Example to save generated molecules
-            torch.save(generated_molecules_x_t, os.path.join(ckpt_dir, 'generated_molecules.pt'))
+        # # Example to save generated molecules
+        torch.save(generated_molecules_x_t, os.path.join(ckpt_dir, 'generated_molecules.pt'))
 
-            writer.close()
+        writer.close()
 
-            #### Rest of output for sampled trajectories ####
+        #### Rest of output for sampled trajectories ####
         t2 = time.time()
         time_list.append(t2 - t1)
         current_i += n_data
+    
+    print(generated_molecules_x_t) # this needs to be formatted as pdb file of geneated molecule, then use evaluate_diffusion.py to evaluate quality of generation with Vina score, etc.
     return generated_molecules_x_t, time_list
 
 
@@ -403,6 +406,8 @@ if __name__ == '__main__':
 
     # Load configuration
     config = misc.load_config(args.config)
+
+    print(f"enable main: {torch.is_grad_enabled()}")
 
     # Set up logging and directories
     log_dir = './logs_diffusion'

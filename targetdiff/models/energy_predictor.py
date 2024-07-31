@@ -167,8 +167,11 @@ class energyPredictor:
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
 
+        # constant_energy = torch.rand(1, dtype=torch.float32, device=self.protein_pos.device)
+        # print(f"constant_energy: {constant_energy}")
+        print(f"energy is: {energy}")
         return energy
-
+    
         # if energy_drift_opt is not None:
         #     all_energy_grad = 0.
         #     xt = ligand_pos

@@ -289,7 +289,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
         time_list.append(t2 - t1)
         current_i += n_data
     
-    print(generated_molecules_x_t) # this needs to be formatted as pdb file of geneated molecule, then use evaluate_diffusion.py to evaluate quality of generation with Vina score, etc.
+    for key, tensor in generated_molecules_x_t.items():
+        print(f"generated_molecules_x_t[{key}]: {tensor}") # this needs to be formatted as pdb file of geneated molecule, then use evaluate_diffusion.py to evaluate quality of generation with Vina score, etc.
     return generated_molecules_x_t, time_list
 
 
@@ -301,7 +302,8 @@ if __name__ == '__main__':
     parser.add_argument('--device', type=str, default='cuda', help='Device to use for training')
     parser.add_argument('--batch_size', type=int, default=32, help='Batch size for training and validation')
     parser.add_argument('--noise_dim', type=int, default=128, help='Dimensionality of the initial noise')
-    parser.add_argument('--timesteps', type=int, default=1000, help='Number of diffusion timesteps')
+    # parser.add_argument('--timesteps', type=int, default=1000, help='Number of diffusion timesteps')
+    parser.add_argument('--timesteps', type=int, default=10, help='Number of diffusion timesteps')
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
 
     # for energy heuristic
@@ -311,7 +313,7 @@ if __name__ == '__main__':
     # for loading dataset and checkpoint of pretrained model for initializing x_t targetdiff params
     parser.add_argument('-i', '--data_id', type=int)
     # parser.add_argument('--batch_size', type=int, default=100)
-    parser.add_argument('--outdir', type=str, default='./outputs_test')
+    parser.add_argument('--result_path', type=str, default='./outputs')
 
     args = parser.parse_args()
 
@@ -555,7 +557,38 @@ if __name__ == '__main__':
     data = test_set[args.data_id]
 
 # ---------------------------------------------
-    obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+    '''
+    generated_molecules_x_t = {
+        protein_pos
+        protein_v
+        batch_protein
+        init_ligand_pos
+        init_ligand_v
+        batch_ligand
+    }
+    '''
+    generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+
+# Save Output into File
+    print("out_generated_mol: " + str(generated_molecules_x_t) + ", " + "time_list: " + str(time_list))
+
+    result = generated_molecules_x_t
+    result['time_list'] = time_list
+
+    result_path = args.result_path
+    os.makedirs(result_path, exist_ok=True)
+    shutil.copyfile(args.config, os.path.join(result_path, 'sample.yml'))
+    torch.save(result, os.path.join(result_path, f'result_{args.data_id}.pt'))
+
+    data = torch.load('../targetdiff/outputs/result_1.pt')
+    print(f"PT FILE DATA: {data}")
+    if isinstance(data, dict):
+        for key, value in data.items():
+            print(f"Key: {key}, Type: {type(value)}")
+            if isinstance(value, torch.Tensor):
+                print(value.shape)
+                print(value)
+
 
 ###########################################################################################
 

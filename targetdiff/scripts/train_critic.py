@@ -190,21 +190,39 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
         batch_ligand
     }
     '''
+    pos_traj, v_traj = [], []
+    # v0_pred_traj, vt_pred_traj = [], []
+
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
     for t in range(timesteps):
         print("time: " + str(t))
-        # x_t['protein_pos'] = torch.tensor(x_t['protein_pos'])
-        # x_t['protein_pos'].requires_grad_(True) # Enable gradient computation for x_t
         x_t['init_ligand_pos'] = torch.tensor(x_t['init_ligand_pos'])
         x_t['init_ligand_pos'].requires_grad_(True) # Enable gradient computation for x_t
         eps_guided_ligand_pos = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight)
         x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided_ligand_pos # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
         # Detach each tensor in the dictionary x_t to prevent gradient accumulation
         x_t = {key: tensor.detach() for key, tensor in x_t.items()}
-    return x_t
+
+        ###########################
+        # Now compute trajectories based on the generated molecules
+        ligand_pos = x_t['init_ligand_pos']
+        ligand_v = x_t['init_ligand_v']
+        # Add initial positions and velocities
+        pos_traj.append(ligand_pos.clone().cpu())
+        v_traj.append(ligand_v.clone().cpu())
+        ###########################
+    return {
+        'x_t': x_t,
+        'pos_traj': pos_traj,
+        'v_traj': v_traj,
+    }
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
 def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16, pos_only=False, sample_num_atoms='prior', device='cuda:0'): 
+    all_pred_pos, all_pred_v = [], []
+    all_pred_pos_traj, all_pred_v_traj = [], []
+    # all_pred_v0_traj, all_pred_vt_traj = [], []
+
     time_list = []
     num_batch = int(np.ceil(num_samples / batch_size))
     current_i = 0
@@ -284,6 +302,34 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
 
         writer.close()
 
+        ###########################################################
+        # Compute Trajectories
+        ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['x_t']['init_ligand_pos'], generated_molecules_x_t['x_t']['init_ligand_v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj']
+
+        # unbatch pos
+        ligand_cum_atoms = np.cumsum([0] + ligand_num_atoms)
+        ligand_pos_array = ligand_pos.cpu().numpy().astype(np.float64)
+        all_pred_pos += [ligand_pos_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]] for k in
+                            range(n_data)]  # num_samples * [num_atoms_i, 3]
+
+        all_step_pos = [[] for _ in range(n_data)]
+        for p in ligand_pos_traj:  # step_i
+            p_array = p.cpu().numpy().astype(np.float64)
+            for k in range(n_data):
+                all_step_pos[k].append(p_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]])
+        all_step_pos = [np.stack(step_pos) for step_pos in
+                        all_step_pos]  # num_samples * [num_steps, num_atoms_i, 3]
+        all_pred_pos_traj += [p for p in all_step_pos]
+
+        # unbatch v
+        ligand_v_array = ligand_v.cpu().numpy()
+        all_pred_v += [ligand_v_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]] for k in range(n_data)]
+
+        all_step_v = unbatch_v_traj(ligand_v_traj, n_data, ligand_cum_atoms)
+        all_pred_v_traj += [v for v in all_step_v]
+
+        ###########################################################
+
         #### Rest of output for sampled trajectories ####
         t2 = time.time()
         time_list.append(t2 - t1)
@@ -291,8 +337,17 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
     
     for key, tensor in generated_molecules_x_t.items():
         print(f"generated_molecules_x_t[{key}]: {tensor}") # this needs to be formatted as pdb file of geneated molecule, then use evaluate_diffusion.py to evaluate quality of generation with Vina score, etc.
-    return generated_molecules_x_t, time_list
+    # return generated_molecules_x_t, time_list
+    return all_pred_pos, all_pred_v, all_pred_pos_traj, all_pred_v_traj, time_list
 
+def unbatch_v_traj(ligand_v_traj, n_data, ligand_cum_atoms):
+    all_step_v = [[] for _ in range(n_data)]
+    for v in ligand_v_traj:  # step_i
+        v_array = v.cpu().numpy()
+        for k in range(n_data):
+            all_step_v[k].append(v_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]])
+    all_step_v = [np.stack(step_v) for step_v in all_step_v]  # num_samples * [num_steps, num_atoms_i]
+    return all_step_v
 
 # Define necessary arguments
 if __name__ == '__main__':
@@ -567,28 +622,42 @@ if __name__ == '__main__':
         batch_ligand
     }
     '''
-    generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+    # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size)
 
-# Save Output into File
-    print("out_generated_mol: " + str(generated_molecules_x_t) + ", " + "time_list: " + str(time_list))
+# # Save Output into File
+#     print("out_generated_mol: " + str(generated_molecules_x_t) + ", " + "time_list: " + str(time_list))
 
-    result = generated_molecules_x_t
-    result['time_list'] = time_list
+#     result = generated_molecules_x_t
+#     result['time_list'] = time_list
+
+#     result_path = args.result_path
+#     os.makedirs(result_path, exist_ok=True)
+#     shutil.copyfile(args.config, os.path.join(result_path, 'sample.yml'))
+#     torch.save(result, os.path.join(result_path, f'result_{args.data_id}.pt'))
+
+#     data = torch.load('../targetdiff/outputs/result_1.pt')
+#     print(f"PT FILE DATA: {data}")
+#     if isinstance(data, dict):
+#         for key, value in data.items():
+#             print(f"Key: {key}, Type: {type(value)}")
+#             if isinstance(value, torch.Tensor):
+#                 print(value.shape)
+#                 print(value)
+    result = {
+        'data': data,
+        'pred_ligand_pos': pred_pos,
+        'pred_ligand_v': pred_v,
+        'pred_ligand_pos_traj': pred_pos_traj,
+        'pred_ligand_v_traj': pred_v_traj,
+        'time': time_list
+    }
+    logger.info('Sample done!')
 
     result_path = args.result_path
     os.makedirs(result_path, exist_ok=True)
     shutil.copyfile(args.config, os.path.join(result_path, 'sample.yml'))
     torch.save(result, os.path.join(result_path, f'result_{args.data_id}.pt'))
-
-    data = torch.load('../targetdiff/outputs/result_1.pt')
-    print(f"PT FILE DATA: {data}")
-    if isinstance(data, dict):
-        for key, value in data.items():
-            print(f"Key: {key}, Type: {type(value)}")
-            if isinstance(value, torch.Tensor):
-                print(value.shape)
-                print(value)
-
 
 ###########################################################################################
 

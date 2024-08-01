@@ -10,6 +10,17 @@ from torch_geometric.transforms import Compose
 from torch_scatter import scatter_sum, scatter_mean
 from tqdm.auto import tqdm
 
+import sys
+import os
+import pathlib
+# Add parent directory of the current script to sys.path
+current_dir = pathlib.Path(__file__).resolve().parent
+parent_dir = current_dir.parent
+sys.path.append(str(parent_dir))
+
+# Now print sys.path to verify
+print(sys.path)
+
 import utils.misc as misc
 import utils.transforms as trans
 from datasets import get_dataset

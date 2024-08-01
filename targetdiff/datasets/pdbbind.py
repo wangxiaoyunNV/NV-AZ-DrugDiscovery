@@ -5,9 +5,17 @@ import torch
 from torch.utils.data import Dataset
 from tqdm.auto import tqdm
 
-from utils.data import PDBProtein
+import sys
+import os
+import pathlib
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '../datasets')))
+
 from datasets.protein_ligand import parse_sdf_file_mol
 from datasets.pl_data import ProteinLigandData, torchify_dict
+
+from utils.data import PDBProtein
+# from datasets.protein_ligand import parse_sdf_file_mol
+# from datasets.pl_data import ProteinLigandData, torchify_dict
 from scipy import stats
 
 

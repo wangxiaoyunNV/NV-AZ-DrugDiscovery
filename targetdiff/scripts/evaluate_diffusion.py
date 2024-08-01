@@ -9,6 +9,17 @@ from tqdm.auto import tqdm
 from glob import glob
 from collections import Counter
 
+import sys
+import os
+import pathlib
+# Add parent directory of the current script to sys.path
+current_dir = pathlib.Path(__file__).resolve().parent
+parent_dir = current_dir.parent
+sys.path.append(str(parent_dir))
+
+# Now print sys.path to verify
+print(sys.path)
+
 from utils.evaluation import eval_atom_type, scoring_func, analyze, eval_bond_length
 from utils import misc, reconstruct, transforms
 from utils.evaluation.docking_qvina import QVinaDockingTask
@@ -57,7 +68,7 @@ if __name__ == '__main__':
     if args.eval_num_examples is not None:
         results_fn_list = results_fn_list[:args.eval_num_examples]
     num_examples = len(results_fn_list)
-    logger.info(f'Load generated data done! {num_examples} examples in total.')
+    logger.info(f'Load generated data done! {num_examples} examples in total.') # this is number of result .pt files found
 
     num_samples = 0
     all_mol_stable, all_atom_stable, all_n_atom = 0, 0, 0
@@ -145,7 +156,7 @@ if __name__ == '__main__':
                 'chem_results': chem_results,
                 'vina': vina_results
             })
-    logger.info(f'Evaluate done! {num_samples} samples in total.')
+    logger.info(f'Evaluate done! {num_samples} samples in total.') # each .pt file contains multiple samples (10 in this case)
 
     fraction_mol_stable = all_mol_stable / num_samples
     fraction_atm_stable = all_atom_stable / all_n_atom

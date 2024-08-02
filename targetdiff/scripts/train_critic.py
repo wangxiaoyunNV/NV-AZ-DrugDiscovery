@@ -100,13 +100,35 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
         print(f"tensor in eps_pred[{key}]: {tensor}")
         print(f"  Requires gradients: {requires_grad_status}")
 
-    # Compute the predicted x_0 from the predicted noise
-    x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
+#####################################################################
+    # # Compute posterior mean and variance
+    # if self.model_mean_type == 'noise':
+    #     pred_pos_noise = preds['pred_ligand_pos'] - ligand_pos
+    #     pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
+    #     v0_from_e = preds['pred_ligand_v']
+    #     # Compute variances. Why compute variances? Adding Noise: When updating the position in the diffusion process, you add noise to the posterior mean based on the computed variance.
+    #     # The noise is scaled by the square root of the variance. This ensures that the level of noise is appropriate for the uncertainty represented by the variance. Without this scaling, the noise might be too high or too low, which could result in unrealistic or invalid samples.
+    # pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=ligand_pos, t=t, batch=batch_ligand) 
+    # pos_log_variance = extract(self.posterior_logvar, t, batch_ligand)
+    # # no noise when t == 0
+    # nonzero_mask = (1 - (t == 0).float())[batch_ligand].unsqueeze(-1)
+    # ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
+    #     ligand_pos)
+    # ligand_pos = ligand_pos_next
+#####################################################################
+
+    # # Compute the predicted x_0 from the predicted noise
+    # x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
+    # for key, tensor in x_t.items():
+    #     print(f"Value of x_0_pred[{key}]:", tensor)
+#########################
+    pred_pos_noise = eps_pred['pred_ligand_pos'] - init_ligand_pos # Calculates the noise pred_pos_noise as the difference between the predicted ligand positions and the current ligand positions. It then uses this noise to predict the initial state pos0_from_e from the noise.
+    x_0_pred = diffusion_model._predict_x0_from_eps(xt=init_ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
     for key, tensor in x_t.items():
         print(f"Value of x_0_pred[{key}]:", tensor)
+#########################
     # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
     energy_pred = energy_predictor.vanDerWaals(x_0_pred).requires_grad_() # x_0 is the initial data without injected noise 
-    # energy_pred = energy_predictor.vanDerWaals(x_0) # x_0 is the initial data without injected noise 
 
     print("energy_pred is: " + str(energy_pred))
 
@@ -198,6 +220,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
         print("time: " + str(t))
         x_t['init_ligand_pos'] = torch.tensor(x_t['init_ligand_pos'])
         x_t['init_ligand_pos'].requires_grad_(True) # Enable gradient computation for x_t
+        print(f"guidance_weight: {guidance_weight}")
         eps_guided_ligand_pos = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight)
         x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided_ligand_pos # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
         # Detach each tensor in the dictionary x_t to prevent gradient accumulation
@@ -297,6 +320,22 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
             guidance_weight=args.guidance_weight
         )
 
+########################################
+# to run targetdiff's sampling process --> this one works
+        # generated_molecules_x_t = diffusion_model.sample_diffusion(
+        #     protein_pos=batch.protein_pos,
+        #     protein_v=batch.protein_atom_feature.float(),
+        #     batch_protein=batch_protein,
+        #     init_ligand_pos=init_ligand_pos,
+        #     init_ligand_v=init_ligand_v,
+        #     batch_ligand=batch_ligand,
+        #     num_steps=config.sample.num_steps,
+        #     pos_only=pos_only,
+        #     center_pos_mode=config.sample.center_pos_mode
+        # )
+
+######################################
+
         # # Example to save generated molecules
         torch.save(generated_molecules_x_t, os.path.join(ckpt_dir, 'generated_molecules.pt'))
 
@@ -305,6 +344,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
         ###########################################################
         # Compute Trajectories
         ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['x_t']['init_ligand_pos'], generated_molecules_x_t['x_t']['init_ligand_v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj']
+        # ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['pos'], generated_molecules_x_t['v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj'] # use this line to get traj when running targetdiff's sampling process
+
 
         # unbatch pos
         ligand_cum_atoms = np.cumsum([0] + ligand_num_atoms)
@@ -335,9 +376,9 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
         time_list.append(t2 - t1)
         current_i += n_data
     
-    for key, tensor in generated_molecules_x_t.items():
-        print(f"generated_molecules_x_t[{key}]: {tensor}") # this needs to be formatted as pdb file of geneated molecule, then use evaluate_diffusion.py to evaluate quality of generation with Vina score, etc.
-    # return generated_molecules_x_t, time_list
+    # for key, tensor in generated_molecules_x_t.items():
+    #     print(f"generated_molecules_x_t[{key}]: {tensor}") # this needs to be formatted as pdb file of geneated molecule, then use evaluate_diffusion.py to evaluate quality of generation with Vina score, etc.
+    
     return all_pred_pos, all_pred_v, all_pred_pos_traj, all_pred_v_traj, time_list
 
 def unbatch_v_traj(ligand_v_traj, n_data, ligand_cum_atoms):
@@ -370,6 +411,8 @@ if __name__ == '__main__':
     # parser.add_argument('--batch_size', type=int, default=100)
     parser.add_argument('--result_path', type=str, default='./outputs')
 
+    parser.add_argument('--num_samples', type=int) # for calling sample_diffusion_ligand() function to test original targetdiff cost function when facing invalid generated molecules when employing energy guidance
+
     args = parser.parse_args()
 
     # Load configuration
@@ -396,175 +439,6 @@ if __name__ == '__main__':
     if config.data.transform.random_rot:
         transform_list.append(trans.RandomRotation())
     transform = Compose(transform_list)
-
-    # # Model and energy predictor
-    # diffusion_model = ScorePosNet3D(
-    #     config.model,
-    #     protein_atom_feature_dim=protein_featurizer.feature_dim,
-    #     ligand_atom_feature_dim=ligand_featurizer.feature_dim
-    # ).to(args.device)
-
-    # process arguments that go into energyPredictor() function call
-
-    # full_protein = PDBProtein(os.path.join(args.ori_data_path, data.src_protein_filename))
-    # full_protein_pos = torch.from_numpy(full_protein.to_dict_atom()['pos'].astype(np.float32))
-
-    # ori_x0 = args.ori_data_path
-    # xt = ligand_pos
-    # ori_x0 = xt + offset[batch_ligand]
-
-    # full_batch_protein = torch.arange(n_data).repeat_interleave(len(full_protein_pos)).to(device)
-    # full_batch_protein = batch_protein # from targetdiff obtain_x_t_values() func
-    # full_protein_pos = batch.protein_pos # from x_t
-    # batch_ligand = batch_ligand # from x_t
-
-    # batch_ligand = torch.repeat_interleave(torch.arange(n_data), torch.tensor(ligand_num_atoms)).to(device)
-
-    # energy_drift_opt=config.sample.energy_drift
-
-    # # call VanDerWaals evaluation with energyPredictor() function
-    # energy_predictor = energyPredictor(full_protein_pos, ori_x0, full_batch_protein, batch_ligand, energy_drift_opt).to(args.device)
-
-#####################################################
-    
-    # num_batch = int(np.ceil(num_samples / batch_size))
-    
-    # for i in tqdm(range(num_batch)):
-    #     n_data = batch_size if i < num_batch - 1 else num_samples - batch_size * (num_batch - 1)
-
-    #     if prior_mode == 'subpocket':
-    #         # init ligand pos
-    #         arm_pocket_sizes = [
-    #             atom_num.get_space_size(data.protein_pos[data.pocket_atom_masks[arm_i]].detach().cpu().numpy())
-    #             for arm_i in range(data.num_arms)]
-    #         scaffold_pocket_size = atom_num.get_space_size(data.protein_pos.detach().cpu().numpy())
-    #         arm_centers = [data.protein_pos[pocket_mask].mean(0) for pocket_mask in
-    #                        data.pocket_atom_masks]  # [num_arms, 3]
-    #         scaffold_center = data.protein_pos.mean(0)
-    #         data.ligand_decomp_centers = torch.cat(arm_centers + [scaffold_center], dim=0)
-
-    #         batch_data_list = []
-    #         batch_init_pos = []
-    #         ligand_num_atoms = []
-    #         batch_decomp_ind = []
-    #         for data_idx in range(n_data):
-    #             n_atoms = 0
-    #             init_ligand_pos, ligand_atom_mask = [], []
-    #             for arm_i in range(data.num_arms):
-    #                 if num_atoms_mode == 'prior':
-    #                     arm_num_atoms = atom_num.sample_atom_num(arm_pocket_sizes[arm_i], arms_natoms_config).astype(
-    #                         int)
-    #                 elif num_atoms_mode == 'ref':
-    #                     arm_num_atoms = int((data.ligand_atom_mask == arm_i).sum())
-    #                 elif num_atoms_mode == 'ref_large':
-    #                     inc = np.ceil(10 / (data.num_arms + 2))
-    #                     arm_num_atoms = int((data.ligand_atom_mask == arm_i).sum().item() + inc)
-    #                 else:
-    #                     raise ValueError
-    #                 init_arm_pos = arm_centers[arm_i] + torch.randn([arm_num_atoms, 3])
-    #                 init_ligand_pos.append(init_arm_pos)
-    #                 ligand_atom_mask += [arm_i] * arm_num_atoms
-    #                 n_atoms += arm_num_atoms
-
-    #             if num_atoms_mode == 'prior':
-    #                 scaffold_num_atoms = atom_num.sample_atom_num(scaffold_pocket_size, scaffold_natoms_config).astype(
-    #                     int)
-    #             elif num_atoms_mode == 'ref':
-    #                 scaffold_num_atoms = int((data.ligand_atom_mask == -1).sum())
-    #             elif num_atoms_mode == 'ref_large':
-    #                 inc = np.ceil(10 / (data.num_arms + 2)) * 2
-    #                 scaffold_num_atoms = int((data.ligand_atom_mask == -1).sum().item() + inc)
-    #             else:
-    #                 raise ValueError
-    #             init_scaffold_pos = scaffold_center + torch.randn([scaffold_num_atoms, 3])
-    #             init_ligand_pos.append(init_scaffold_pos)
-    #             ligand_atom_mask += [-1] * scaffold_num_atoms
-    #             n_atoms += scaffold_num_atoms
-    #             new_data = data.clone()
-    #             new_data.ligand_atom_mask = torch.tensor(ligand_atom_mask, dtype=torch.long)
-    #             new_data = init_transform(new_data)
-
-    #             # init bond type
-    #             if getattr(new_data, 'ligand_fc_bond_index') is not None:
-    #                 if bond_prior_probs is not None:
-    #                     new_data.ligand_fc_bond_type = torch.multinomial(torch.from_numpy(
-    #                         bond_prior_probs.astype(np.float32)),
-    #                         new_data.ligand_fc_bond_index.size(1), replacement=True)
-    #                 else:
-    #                     uniform_logits = torch.zeros(new_data.ligand_fc_bond_index.size(1), model.num_bond_classes)
-    #                     new_data.ligand_fc_bond_type = log_sample_categorical(uniform_logits)
-    #             batch_data_list.append(new_data)
-
-    #             batch_init_pos.append(torch.cat(init_ligand_pos, dim=0))
-    #             ligand_num_atoms.append(n_atoms)
-    #             batch_decomp_ind.append(new_data.ligand_atom_mask.tolist())
-
-    #         all_decomp_ind += batch_decomp_ind
-
-
-    #     logger.info(f"ligand_num_atoms={ligand_num_atoms}")
-    #     init_ligand_pos = torch.cat(batch_init_pos, dim=0).to(device)
-    #     batch_ligand = torch.repeat_interleave(torch.arange(n_data), torch.tensor(ligand_num_atoms)).to(device)
-    #     assert len(init_ligand_pos) == len(batch_ligand)
-
-    #     # init ligand v
-    #     if atom_prior_probs is not None:
-    #         init_ligand_v = torch.multinomial(torch.from_numpy(
-    #             atom_prior_probs.astype(np.float32)),
-    #             len(batch_ligand), replacement=True).to(device)
-    #     else:
-    #         uniform_logits = torch.zeros(len(batch_ligand), model.num_classes).to(device)
-    #         init_ligand_v = log_sample_categorical(uniform_logits)
-
-    #     collate_exclude_keys = ['scaffold_prior', 'arms_prior']
-    #     batch = Batch.from_data_list([d for d in batch_data_list], exclude_keys=collate_exclude_keys,
-    #                                  follow_batch=FOLLOW_BATCH).to(device)
-    #     batch_protein = batch.protein_element_batch
-    #     batch_full_protein_pos = full_protein_pos.repeat(n_data, 1).to(device)
-    #     full_batch_protein = torch.arange(n_data).repeat_interleave(len(full_protein_pos)).to(device)
-
-    #     # batch.ligand_decomp_stds = torch.ones_like(batch.ligand_decomp_centers)
-    #     if num_atoms_mode == 'stat':
-    #         batch.ligand_decomp_stds = torch.cat(batch_noise_stds, dim=0).to(device)
-
-    #     # logger.info(f"ligand prior centers={batch.ligand_decomp_centers} shape: {batch.ligand_decomp_centers.shape}")
-    #     # logger.info(f"ligand prior stds   ={batch.ligand_decomp_stds} shape: {batch.ligand_decomp_stds.shape}")
-    #     r = model.sample_diffusion(
-    #         protein_pos=batch.protein_pos,
-    #         protein_v=batch.protein_atom_feature.float(),
-    #         batch_protein=batch_protein,
-    #         protein_group_idx=batch.protein_decomp_group_idx,
-
-    #         init_ligand_pos=init_ligand_pos,
-    #         init_ligand_v=init_ligand_v,
-    #         ligand_v_aux=batch.ligand_atom_aux_feature.float(),
-    #         batch_ligand=batch_ligand,
-    #         ligand_group_idx=batch.ligand_decomp_group_idx,
-    #         ligand_atom_mask=None,
-
-    #         prior_centers=batch.ligand_decomp_centers,
-    #         prior_stds=batch.ligand_decomp_stds,
-    #         prior_num_atoms=batch.ligand_decomp_num_atoms,
-    #         batch_prior=batch.ligand_decomp_centers_batch,
-    #         prior_group_idx=batch.prior_group_idx,
-
-    #         ligand_fc_bond_index=getattr(batch, 'ligand_fc_bond_index', None),
-    #         init_ligand_fc_bond_type=getattr(batch, 'ligand_fc_bond_type', None),
-    #         batch_ligand_bond=getattr(batch, 'ligand_fc_bond_type_batch', None),
-    #         ligand_decomp_batch=batch.ligand_decomp_mask,
-    #         ligand_decomp_index=batch.ligand_atom_mask,
-
-    #         num_steps=num_steps,
-    #         center_pos_mode=center_pos_mode,
-    #         energy_drift_opt=energy_drift_opt,
-
-    #         full_protein_pos=batch_full_protein_pos,
-    #         full_batch_protein=full_batch_protein
-    #     )
-    
-    # # Initialize training components --> don't need because we're not training, only sampling
-    # optimizer = utils_train.get_optimizer(config.train.optimizer, diffusion_model)
-    # scheduler = utils_train.get_scheduler(config.train.scheduler, optimizer)
 
 ###########################################################################################
     ### Inspired by sample_diffusion.py's sample_diffusion_ligand() function to obtain args for diffusion_model() forward pass ###
@@ -625,25 +499,6 @@ if __name__ == '__main__':
     # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
     pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size)
 
-# # Save Output into File
-#     print("out_generated_mol: " + str(generated_molecules_x_t) + ", " + "time_list: " + str(time_list))
-
-#     result = generated_molecules_x_t
-#     result['time_list'] = time_list
-
-#     result_path = args.result_path
-#     os.makedirs(result_path, exist_ok=True)
-#     shutil.copyfile(args.config, os.path.join(result_path, 'sample.yml'))
-#     torch.save(result, os.path.join(result_path, f'result_{args.data_id}.pt'))
-
-#     data = torch.load('../targetdiff/outputs/result_1.pt')
-#     print(f"PT FILE DATA: {data}")
-#     if isinstance(data, dict):
-#         for key, value in data.items():
-#             print(f"Key: {key}, Type: {type(value)}")
-#             if isinstance(value, torch.Tensor):
-#                 print(value.shape)
-#                 print(value)
     result = {
         'data': data,
         'pred_ligand_pos': pred_pos,

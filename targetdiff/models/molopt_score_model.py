@@ -473,14 +473,6 @@ class ScorePosNet3D(nn.Module):
         # self.sqrt_recipm1_alphas_cumprod = torch.tensor([0.9, 0.4, 0.2])  #
         print(f"t: {t}, batch: {batch}")
 
-        xt_tensor = xt['init_ligand_pos']
-        eps_tensor = eps['pred_ligand_pos']
-
-        print("xt_tensor type: ", type(xt_tensor))
-        print("xt_tensor shape: ", xt_tensor.shape)
-        print("eps type: ", type(eps))
-        print("eps shape: ", eps_tensor.shape)
-
         ''' 
         eps is a dict, the result of the forward pass of the ScorePosNet3D model
         eps = {
@@ -492,10 +484,41 @@ class ScorePosNet3D(nn.Module):
         'layer_pred_ligand_v' (if return_all is True): Velocities of the ligand atoms at different layers.
         }
         '''
-
-        pos0_from_e = extract(self.sqrt_recip_alphas_cumprod, t, batch=0) * xt_tensor - \
-                      extract(self.sqrt_recipm1_alphas_cumprod, t, batch=0) * eps_tensor
+        pos0_from_e = extract(self.sqrt_recip_alphas_cumprod, t, batch=0) * xt - \
+                      extract(self.sqrt_recipm1_alphas_cumprod, t, batch=0) * eps
         return pos0_from_e
+
+    # def _predict_x0_from_eps(self, xt, eps, t, batch): 
+    #     print("recip: "+ str(self.sqrt_recip_alphas_cumprod.shape))
+    #     print(self.sqrt_recip_alphas_cumprod)
+    #     print("recipm1: " + str(self.sqrt_recipm1_alphas_cumprod.shape))
+    #     # self.sqrt_recip_alphas_cumprod = torch.tensor([1.0, 0.5, 0.1])  # Example values
+    #     # self.sqrt_recipm1_alphas_cumprod = torch.tensor([0.9, 0.4, 0.2])  #
+    #     print(f"t: {t}, batch: {batch}")
+
+    #     xt_tensor = xt['init_ligand_pos']
+    #     eps_tensor = eps['pred_ligand_pos']
+
+    #     print("xt_tensor type: ", type(xt_tensor))
+    #     print("xt_tensor shape: ", xt_tensor.shape)
+    #     print("eps type: ", type(eps))
+    #     print("eps shape: ", eps_tensor.shape)
+
+    #     ''' 
+    #     eps is a dict, the result of the forward pass of the ScorePosNet3D model
+    #     eps = {
+    #     'pred_ligand_pos': Positions of the ligand atoms.
+    #     'pred_ligand_v': Velocities of the ligand atoms.
+    #     'final_h': Final hidden states from the model.
+    #     'final_ligand_h': Final hidden states for the ligand atoms.
+    #     'layer_pred_ligand_pos' (if return_all is True): Positions of the ligand atoms at different layers.
+    #     'layer_pred_ligand_v' (if return_all is True): Velocities of the ligand atoms at different layers.
+    #     }
+    #     '''
+
+    #     pos0_from_e = extract(self.sqrt_recip_alphas_cumprod, t, batch=0) * xt_tensor - \
+    #                   extract(self.sqrt_recipm1_alphas_cumprod, t, batch=0) * eps_tensor
+    #     return pos0_from_e
 
     def q_pos_posterior(self, x0, xt, t, batch):
         # Compute the mean and variance of the diffusion posterior q(x_{t-1} | x_t, x_0)
@@ -778,7 +801,7 @@ class ScorePosNet3D(nn.Module):
             'vt_traj': vt_pred_traj
         }
 
-
+### for train_critic.py ###
 def extract(coef, t, batch):
     # out = coef[t][batch]
     if coef.dim() == 2:
@@ -786,3 +809,8 @@ def extract(coef, t, batch):
     elif coef.dim() == 1:
         out = coef[t]
     return out.unsqueeze(-1)
+
+### for sample_diffusion.py ###
+# def extract(coef, t, batch):
+#     out = coef[t][batch]
+#     return out.unsqueeze(-1)

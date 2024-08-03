@@ -761,7 +761,7 @@ class ScorePosNet3D(nn.Module):
             # Compute posterior mean and variance
             if self.model_mean_type == 'noise':
                 pred_pos_noise = preds['pred_ligand_pos'] - ligand_pos
-                pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
+                pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 [jumps in 1 step to predict original training dataset sample] from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
                 v0_from_e = preds['pred_ligand_v']
             elif self.model_mean_type == 'C0':
                 pos0_from_e = preds['pred_ligand_pos']
@@ -769,12 +769,11 @@ class ScorePosNet3D(nn.Module):
             else:
                 raise ValueError
 
-            pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=ligand_pos, t=t, batch=batch_ligand)
-            pos_log_variance = extract(self.posterior_logvar, t, batch_ligand)
+            pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=ligand_pos, t=t, batch=batch_ligand) # this injects noise sigma term back into backward diffusion process (noise schedule). Since we predicted initial state x0 in 1 step above, we inject some noise (noise from t=0 to t=999 given gaussian is at t=1000) to recover some of the noise. This lets sampling learn over time not make 1 big jump.
+            pos_log_variance = extract(self.posterior_logvar, t, batch_ligand) # operates on alpha term. alpha term is coefficient of neural network predicting the noise from gaussian. alpha is related to sigma by alpha^2 + sigma^2 = 1. Reference line 4 from Sampling algorithm on pg. 4 of DDPM paper. epsilon theta is neural network to predict noise. sigma is noise injection scheduling term.
             # no noise when t == 0
             nonzero_mask = (1 - (t == 0).float())[batch_ligand].unsqueeze(-1)
-            ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
-                ligand_pos)
+            ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(ligand_pos) # nonzero_mask to avoid adding noise when t == 0 (start of the generation process)
             ligand_pos = ligand_pos_next
 
             if not pos_only:

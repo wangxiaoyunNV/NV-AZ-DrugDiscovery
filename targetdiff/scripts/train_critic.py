@@ -43,7 +43,9 @@ from datasets.pl_data import FOLLOW_BATCH
 import time
 from utils.evaluation import atom_num
 
-def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight):
+from models.molopt_score_model import center_pos, extract
+
+def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight, offset, pos_traj, v_traj):
     # Unpack or compute necessary arguments for forward pass
     time_step = t
 
@@ -76,8 +78,8 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     print(f"before eps 1 batch_ligand: {batch_ligand.requires_grad}")
 
     print(f"enable critic: {torch.is_grad_enabled()}")
-    # Forward pass through the diffusion model to get the predicted noise
-    eps_pred = diffusion_model(
+    # Forward pass through the diffusion model to get the predicted positions at new timestep
+    preds = diffusion_model(
         protein_pos=protein_pos,
         protein_v=protein_v,
         batch_protein=batch_protein,
@@ -95,40 +97,37 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
         'final_ligand_h': final_ligand_h
     }
     '''
-    for key, tensor in eps_pred.items():
+    for key, tensor in preds.items():
         requires_grad_status = tensor.requires_grad
         print(f"tensor in eps_pred[{key}]: {tensor}")
         print(f"  Requires gradients: {requires_grad_status}")
-
-#####################################################################
-    # # Compute posterior mean and variance
-    # if self.model_mean_type == 'noise':
-    #     pred_pos_noise = preds['pred_ligand_pos'] - ligand_pos
-    #     pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
-    #     v0_from_e = preds['pred_ligand_v']
-    #     # Compute variances. Why compute variances? Adding Noise: When updating the position in the diffusion process, you add noise to the posterior mean based on the computed variance.
-    #     # The noise is scaled by the square root of the variance. This ensures that the level of noise is appropriate for the uncertainty represented by the variance. Without this scaling, the noise might be too high or too low, which could result in unrealistic or invalid samples.
-    # pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=ligand_pos, t=t, batch=batch_ligand) 
-    # pos_log_variance = extract(self.posterior_logvar, t, batch_ligand)
-    # # no noise when t == 0
-    # nonzero_mask = (1 - (t == 0).float())[batch_ligand].unsqueeze(-1)
-    # ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
-    #     ligand_pos)
-    # ligand_pos = ligand_pos_next
-#####################################################################
 
     # # Compute the predicted x_0 from the predicted noise
     # x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
     # for key, tensor in x_t.items():
     #     print(f"Value of x_0_pred[{key}]:", tensor)
 #########################
-    pred_pos_noise = eps_pred['pred_ligand_pos'] - init_ligand_pos # Calculates the noise pred_pos_noise as the difference between the predicted ligand positions and the current ligand positions. It then uses this noise to predict the initial state pos0_from_e from the noise.
+    pred_pos_noise = preds['pred_ligand_pos'] - init_ligand_pos # Calculates the noise pred_pos_noise as the difference between the predicted ligand positions and the current ligand positions. It then uses this noise to predict the initial state pos0_from_e from the noise.
     x_0_pred = diffusion_model._predict_x0_from_eps(xt=init_ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
     for key, tensor in x_t.items():
         print(f"Value of x_0_pred[{key}]:", tensor)
 #########################
+
+#####################################################################
+    # Compute posterior mean and variance
+        # Compute variances. Why compute variances? Adding Noise: When updating the position in the diffusion process, you add noise to the posterior mean based on the computed variance.
+        # The noise is scaled by the square root of the variance. This ensures that the level of noise is appropriate for the uncertainty represented by the variance. Without this scaling, the noise might be too high or too low, which could result in unrealistic or invalid samples.
+    pos_model_mean = diffusion_model.q_pos_posterior(x0=x_0_pred, xt=init_ligand_pos, t=t, batch=batch_ligand) 
+    pos_log_variance = extract(diffusion_model.posterior_logvar, t, batch_ligand)
+    # no noise when t == 0
+    num_graphs = batch_protein.max().item() + 1
+    mask_t = torch.full(size=(num_graphs,), fill_value=time_step, dtype=torch.long, device=protein_pos.device)
+    nonzero_mask = (1 - (mask_t == 0).float())[batch_ligand].unsqueeze(-1)
+    ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(init_ligand_pos) # calculate ligand pos at next timestep --> used at the end of the function to combine with noise from energy grad 
+#####################################################################
+
     # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
-    energy_pred = energy_predictor.vanDerWaals(x_0_pred).requires_grad_() # x_0 is the initial data without injected noise 
+    energy_pred = energy_predictor.vanDerWaals(x_0_pred).requires_grad_() # x_0_pred is the initial predicted ligand position without injected noise 
 
     print("energy_pred is: " + str(energy_pred))
 
@@ -196,11 +195,16 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
         batch_ligand
     }
     '''
-    # Apply guidance: update the predicted noise with the energy gradients --> only apply on ligand position
-    eps_guided_ligand_pos = eps_pred['pred_ligand_pos'] - guidance_weight * energy_grads['init_ligand_pos']
-
-    # Return the guided noise prediction
-    return eps_guided_ligand_pos # single variable output but in practice this guided noise is applied to every element / all 7 elements of x_t
+    # # Apply guidance: update the predicted noise with the energy gradients --> only apply on ligand position
+    # eps_guided_ligand_pos = eps_pred['pred_ligand_pos'] - guidance_weight * energy_grads['init_ligand_pos'] # predicted noise before any energy guidance - energy guidance [These gradients indicate how the energy changes with small changes in the ligand positions. They provide a direction in which to move the positions to reduce the energy (or improve the molecular configuration)]
+#####################
+    x_t['init_ligand_pos'] = ligand_pos_next - guidance_weight * energy_grads['init_ligand_pos'] # ligand pos at next time step is predicted position due to targetdiff + noise due to energy gradients 
+    
+    ori_ligand_pos = x_t['init_ligand_pos'] + offset[batch_ligand]
+#####################
+    # # Return the guided noise prediction
+    # return eps_guided_ligand_pos # single variable output but in practice this guided noise is applied to every element / all 7 elements of x_t
+    return x_t, ori_ligand_pos, init_ligand_v
 
 def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, initial_noise, timesteps, desired_energy, guidance_weight): # this trains the model and computes gradient
     ''' x_t is a dict {
@@ -216,24 +220,45 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     # v0_pred_traj, vt_pred_traj = [], []
 
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
+#########################
+    # # time sequence
+    # time_seq = list(reversed(range(diffusion_model.num_timesteps - config.sample.num_steps, diffusion_model.num_timesteps)))
+    # for t in tqdm(time_seq, desc='sampling', total=len(time_seq)):
+#########################
     for t in range(timesteps):
         print("time: " + str(t))
+        ###############
+        # centering
+        center_pos_mode = config.sample.center_pos_mode
+        x_t['protein_pos'], x_t['init_ligand_pos'], offset = center_pos(x_t['protein_pos'], x_t['init_ligand_pos'], x_t['batch_protein'], x_t['batch_ligand'], mode=center_pos_mode)
+        ###############
         x_t['init_ligand_pos'] = torch.tensor(x_t['init_ligand_pos'])
         x_t['init_ligand_pos'].requires_grad_(True) # Enable gradient computation for x_t
         print(f"guidance_weight: {guidance_weight}")
-        eps_guided_ligand_pos = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight)
-        x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided_ligand_pos # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
+
+        ##################
+        x_t, ori_ligand_pos, init_ligand_v = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight, offset, pos_traj, v_traj)
+        ##################
+        # eps_guided_ligand_pos = guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight, offset, pos_traj, v_traj)
+        # x_t['init_ligand_pos'] = x_t['init_ligand_pos'] - eps_guided_ligand_pos # Update x_t with the guided noise --> only apply to ligand pos, since it doesn't make sense to apply to others
         # Detach each tensor in the dictionary x_t to prevent gradient accumulation
+        pos_traj.append(ori_ligand_pos.clone().cpu())
+        v_traj.append(init_ligand_v.clone().cpu())
+
         x_t = {key: tensor.detach() for key, tensor in x_t.items()}
+        pos_traj = [tensor.detach() for tensor in pos_traj]
+        v_traj = [tensor.detach() for tensor in v_traj]
 
         ###########################
-        # Now compute trajectories based on the generated molecules
-        ligand_pos = x_t['init_ligand_pos']
-        ligand_v = x_t['init_ligand_v']
-        # Add initial positions and velocities
-        pos_traj.append(ligand_pos.clone().cpu())
-        v_traj.append(ligand_v.clone().cpu())
+        # # Now compute trajectories based on the generated molecules
+        # ligand_pos = x_t['init_ligand_pos']
+        # ligand_v = x_t['init_ligand_v']
+        # # Add initial positions and velocities
+        # pos_traj.append(ligand_pos.clone().cpu())
+        # v_traj.append(ligand_v.clone().cpu())
         ###########################
+    x_t['init_ligand_pos'] = x_t['init_ligand_pos'] + offset[x_t['batch_ligand']]
+
     return {
         'x_t': x_t,
         'pos_traj': pos_traj,
@@ -399,7 +424,7 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', type=int, default=32, help='Batch size for training and validation')
     parser.add_argument('--noise_dim', type=int, default=128, help='Dimensionality of the initial noise')
     # parser.add_argument('--timesteps', type=int, default=1000, help='Number of diffusion timesteps')
-    parser.add_argument('--timesteps', type=int, default=10, help='Number of diffusion timesteps')
+    parser.add_argument('--timesteps', type=int, default=100, help='Number of diffusion timesteps')
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
 
     # for energy heuristic

@@ -1,0 +1,8 @@
+func_timeout==4.3.5
+numpy==1.26.4
+openbabel==3.1.0
+PyYAML==6.0.1
+tqdm==4.66.4
+rdkit==2023.09.6
+--index-url https://download.pytorch.org/whl/cu121
+torch==2.3.1

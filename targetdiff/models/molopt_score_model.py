@@ -799,17 +799,172 @@ class ScorePosNet3D(nn.Module):
             'v0_traj': v0_pred_traj,
             'vt_traj': vt_pred_traj
         }
+    
+    def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
+                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor,
+                        num_steps=None, center_pos_mode=None, pos_only=False):
+        #############
+        init_ligand_pos = torch.tensor(init_ligand_pos)
+        init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
+        print(f"guidance_weight: {guidance_weight}")
+        #############
+
+        if num_steps is None:
+            num_steps = self.num_timesteps
+        num_graphs = batch_protein.max().item() + 1
+
+        protein_pos, init_ligand_pos, offset = center_pos(
+            protein_pos, init_ligand_pos, batch_protein, batch_ligand, mode=center_pos_mode)
+
+        pos_traj, v_traj = [], []
+        v0_pred_traj, vt_pred_traj = [], []
+        # ligand_pos, ligand_v = init_ligand_pos, init_ligand_v
+        # time sequence
+        time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
+        for i in tqdm(time_seq, desc='sampling', total=len(time_seq)):
+            t = torch.full(size=(num_graphs,), fill_value=i, dtype=torch.long, device=protein_pos.device)
+            print(f"enable critic: {torch.is_grad_enabled()}")
+            preds = self(
+                protein_pos=protein_pos,
+                protein_v=protein_v,
+                batch_protein=batch_protein,
+
+                init_ligand_pos=init_ligand_pos,
+                init_ligand_v=init_ligand_v,
+                batch_ligand=batch_ligand,
+                time_step=t
+            )
+            for key, tensor in preds.items():
+                requires_grad_status = tensor.requires_grad
+                print(f"tensor in eps_pred[{key}]: {tensor}")
+                print(f"  Requires gradients: {requires_grad_status}")
+
+            # Compute posterior mean and variance
+            if self.model_mean_type == 'noise':
+                pred_pos_noise = preds['pred_ligand_pos'] - init_ligand_pos
+                pos0_from_e = self._predict_x0_from_eps(xt=init_ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand)
+                v0_from_e = preds['pred_ligand_v']
+            elif self.model_mean_type == 'C0':
+                pos0_from_e = preds['pred_ligand_pos']
+                v0_from_e = preds['pred_ligand_v']
+            else:
+                raise ValueError
+
+            pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=init_ligand_pos, t=t, batch=batch_ligand)
+            pos_log_variance = extract(self.posterior_logvar, t, batch_ligand)
+            # no noise when t == 0
+            nonzero_mask = (1 - (t == 0).float())[batch_ligand].unsqueeze(-1)
+            ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
+                init_ligand_pos)
+            
+            ########################
+            # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
+            energy_pred = energy_predictor.vanDerWaals(pos0_from_e).requires_grad_() # x_0_pred is the initial predicted ligand position without injected noise 
+            print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
+            print(f"energy_pred.requires_grad: {energy_pred.requires_grad}")
+
+            print("energy_pred is: " + str(energy_pred))
+
+            # Print type of energy_pred
+            print(f"Type of energy_pred: {type(energy_pred)}")
+            
+            # Print the shapes
+            print("Shape of energy_pred before backward():", energy_pred.shape)
+            # for key, tensor in x_t.items():
+            #     print(f"Shape of x_t[{key}]:", tensor.shape)
+
+            print(f"before backward_pass protein_pos: {protein_pos.requires_grad}")
+            print(f"before backward_pass protein_v: {protein_v.requires_grad}")
+            print(f"before backward_pass batch_protein: {batch_protein.requires_grad}")
+            print(f"before backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
+            print(f"before backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
+            print(f"before backward_pass batch_ligand: {batch_ligand.requires_grad}")
+
+            # Retain gradients for intermediate tensors if needed
+            init_ligand_pos.retain_grad()
+
+            # energy_pred.backward()
+            energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
+
+            print("Shape of energy_pred after backward():", (energy_pred.shape))
+            # Print the gradients of energy_pred (if needed)
+            if energy_pred.grad is not None:
+                print(f"\nenergy_pred.grad: {energy_pred.grad}")
+            else:
+                print(f"energy_pred.grad is None")
+
+            print(f"after backward_pass protein_pos: {protein_pos.requires_grad}")
+            print(f"after backward_pass protein_v: {protein_v.requires_grad}")
+            print(f"after backward_pass batch_protein: {batch_protein.requires_grad}")
+            print(f"after backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
+            print(f"after backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
+            print(f"after backward_pass batch_ligand: {batch_ligand.requires_grad}")
+
+            print(f"protein_pos.grad: {protein_pos.grad}")
+            print(f"protein_v.grad: {protein_v.grad}")
+            print(f"batch_protein.grad: {batch_protein.grad}")
+            print(f"init_ligand_pos.grad: {init_ligand_pos.grad}")
+            print(f"ligand_pos_next.grad: {ligand_pos_next.grad}")
+            print(f"init_ligand_v.grad: {init_ligand_v.grad}")
+            print(f"batch_ligand.grad: {batch_ligand.grad}")
+            x_t = {
+                'protein_pos': protein_pos,
+                'protein_v': protein_v,
+                'batch_protein': batch_protein,
+                'init_ligand_pos': init_ligand_pos,
+                'init_ligand_v': init_ligand_v,
+                'batch_ligand': batch_ligand
+            }
+
+            energy_grads = {}
+            # Print gradients of tensors in x_t after backward pass and store them in the dictionary
+            print("\nGradients of tensors in x_t after backward pass:")
+            for key, tensor in x_t.items():
+                if tensor.grad is not None:
+                    print(f"x_t[{key}].grad: {tensor.grad}")
+                    energy_grads[key] = tensor.grad
+                else:
+                    print(f"x_t[{key}].grad is None")
+                    energy_grads[key] = None
+
+            init_ligand_pos = ligand_pos_next - guidance_weight * energy_grads['init_ligand_pos'] # ligand pos at next time step is predicted position due to targetdiff + noise due to energy gradients 
+            ########################
+
+            if not pos_only:
+                log_ligand_v_recon = F.log_softmax(v0_from_e, dim=-1)
+                log_ligand_v = index_to_log_onehot(init_ligand_v, self.num_classes)
+                log_model_prob = self.q_v_posterior(log_ligand_v_recon, log_ligand_v, t, batch_ligand)
+                ligand_v_next = log_sample_categorical(log_model_prob)
+
+                v0_pred_traj.append(log_ligand_v_recon.clone().cpu())
+                vt_pred_traj.append(log_model_prob.clone().cpu())
+                init_ligand_v = ligand_v_next
+
+            ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
+            pos_traj.append(ori_ligand_pos.clone().cpu())
+            v_traj.append(init_ligand_v.clone().cpu())
+
+        init_ligand_pos = init_ligand_pos + offset[batch_ligand]
+
+        return {
+            'pos': init_ligand_pos,
+            'v': init_ligand_v,
+            'pos_traj': pos_traj,
+            'v_traj': v_traj,
+            'v0_traj': v0_pred_traj,
+            'vt_traj': vt_pred_traj
+        }
 
 ### for train_critic.py ###
-def extract(coef, t, batch):
-    # out = coef[t][batch]
-    if coef.dim() == 2:
-        out = coef[t][batch]
-    elif coef.dim() == 1:
-        out = coef[t]
-    return out.unsqueeze(-1)
+# def extract(coef, t, batch):
+#     # out = coef[t][batch]
+#     if coef.dim() == 2:
+#         out = coef[t][batch]
+#     elif coef.dim() == 1:
+#         out = coef[t]
+#     return out.unsqueeze(-1)
 
 ### for sample_diffusion.py ###
-# def extract(coef, t, batch):
-#     out = coef[t][batch]
-#     return out.unsqueeze(-1)
+def extract(coef, t, batch):
+    out = coef[t][batch]
+    return out.unsqueeze(-1)

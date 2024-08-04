@@ -8,14 +8,14 @@ import torch
 # Intersection loss: IL = \avg_i max(0, surface_ct - G_r(a_i)) + \avg_j max(0, surface_ct - G_l(b_j))
 def G_fn(protein_coords, x, sigma):
     # protein_coords: (n,3) , x: (m,3), output: (m,)
-    print(f"protein_coords: {protein_coords}")
-    print(f"x: {x}")
-    print(f"protein_coords.view(): {protein_coords.view(1, -1, 3)}")
-    print(f"x.view(): {x.view(-1, 1, 3)}")
-    print(f"sum: {-torch.sum((protein_coords.view(1, -1, 3) - x.view(-1, 1, 3)) ** 2, dim=2) / float(sigma)}")
+    # print(f"protein_coords: {protein_coords}")
+    # print(f"x: {x}")
+    # print(f"protein_coords.view(): {protein_coords.view(1, -1, 3)}")
+    # print(f"x.view(): {x.view(-1, 1, 3)}")
+    # print(f"sum: {-torch.sum((protein_coords.view(1, -1, 3) - x.view(-1, 1, 3)) ** 2, dim=2) / float(sigma)}")
     e = torch.exp(-torch.sum((protein_coords.view(1, -1, 3) - x.view(-1, 1, 3)) ** 2, dim=2) / float(sigma))  # (m, n)
-    print(f"e: {e}")
-    print(f"sigma: {sigma}")
+    # print(f"e: {e}")
+    # print(f"sigma: {sigma}")
     return -sigma * torch.log(1e-3 + e.sum(dim=1))
 
 

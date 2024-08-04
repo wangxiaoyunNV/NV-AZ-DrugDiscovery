@@ -222,10 +222,10 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     x_t = initial_noise # x_t is the data at timestep t in the diffusion process
 #########################
     # # time sequence
-    # time_seq = list(reversed(range(diffusion_model.num_timesteps - config.sample.num_steps, diffusion_model.num_timesteps)))
-    # for t in tqdm(time_seq, desc='sampling', total=len(time_seq)):
+    time_seq = list(reversed(range(diffusion_model.num_timesteps - config.sample.num_steps, diffusion_model.num_timesteps)))
+    for t in tqdm(time_seq, desc='sampling', total=len(time_seq)):
 #########################
-    for t in range(timesteps):
+    # for t in range(timesteps):
         print("time: " + str(t))
         ###############
         # centering
@@ -336,16 +336,33 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
             batch_ligand
         }
         ''' 
-        generated_molecules_x_t = diffusion_process_with_energy_guidance( 
-            diffusion_model,
-            energy_predictor,
-            initial_noise, # this must be a tensor that decomposes into 7 features: initial_noise = protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand since it is set to x_t initially
-            timesteps=args.timesteps,
-            desired_energy=desired_energy,
-            guidance_weight=args.guidance_weight
-        )
+        # generated_molecules_x_t = diffusion_process_with_energy_guidance( 
+        #     diffusion_model,
+        #     energy_predictor,
+        #     initial_noise, # this must be a tensor that decomposes into 7 features: initial_noise = protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand since it is set to x_t initially
+        #     timesteps=args.timesteps,
+        #     desired_energy=desired_energy,
+        #     guidance_weight=args.guidance_weight
+        # )
 
 ########################################
+        generated_molecules_x_t = diffusion_model.sample_diffusion_with_energy(
+            protein_pos=batch.protein_pos, 
+            protein_v=batch.protein_atom_feature.float(), 
+            batch_protein=batch_protein,
+            init_ligand_pos=init_ligand_pos, 
+            init_ligand_v=init_ligand_v, 
+            batch_ligand=batch_ligand, 
+            guidance_weight=args.guidance_weight, 
+            energy_predictor=energy_predictor,
+            num_steps=config.sample.num_steps, 
+            center_pos_mode=config.sample.center_pos_mode, 
+            pos_only=pos_only
+        )
+
+##################
+        generated_molecules_x_t = {key: tensor.detach() for key, tensor in generated_molecules_x_t.items()}
+##################
 # to run targetdiff's sampling process --> this one works
         # generated_molecules_x_t = diffusion_model.sample_diffusion(
         #     protein_pos=batch.protein_pos,
@@ -368,8 +385,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
 
         ###########################################################
         # Compute Trajectories
-        ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['x_t']['init_ligand_pos'], generated_molecules_x_t['x_t']['init_ligand_v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj']
-        # ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['pos'], generated_molecules_x_t['v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj'] # use this line to get traj when running targetdiff's sampling process
+        # ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['x_t']['init_ligand_pos'], generated_molecules_x_t['x_t']['init_ligand_v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj']
+        ligand_pos, ligand_v, ligand_pos_traj, ligand_v_traj = generated_molecules_x_t['pos'], generated_molecules_x_t['v'], generated_molecules_x_t['pos_traj'], generated_molecules_x_t['v_traj'] # use this line to get traj when running targetdiff's sampling process
 
 
         # unbatch pos
@@ -424,7 +441,7 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', type=int, default=32, help='Batch size for training and validation')
     parser.add_argument('--noise_dim', type=int, default=128, help='Dimensionality of the initial noise')
     # parser.add_argument('--timesteps', type=int, default=1000, help='Number of diffusion timesteps')
-    parser.add_argument('--timesteps', type=int, default=100, help='Number of diffusion timesteps')
+    parser.add_argument('--timesteps', type=int, default=10, help='Number of diffusion timesteps')
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
 
     # for energy heuristic

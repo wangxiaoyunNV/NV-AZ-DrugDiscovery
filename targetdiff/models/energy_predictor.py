@@ -176,6 +176,7 @@ class energyPredictor:
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
                     # add distance penalty term here between ligand and protein
+                    print(f"old energy type: {energy.shape}")
                     print(f"old energy is: {energy}")
                     print(f"protein_pos shape: {protein_pos.shape}")
                     print(f"init_ligand_pos shape: {init_ligand_pos.shape}")
@@ -186,6 +187,7 @@ class energyPredictor:
                     ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
                     print(f"ligand_center: {ligand_center}")
                     distance = torch.norm(protein_center - ligand_center)  # Scalar
+                    print("distance: ", distance)
                     print(f"distance: {distance}")
                     distances.append(distance.item())
                     # Check if distance decreased compared to the previous step
@@ -195,9 +197,13 @@ class energyPredictor:
                         else:
                             print(f"Distance increased from {previous_distance} to {distance}")
 
+                    print(f"{init_ligand_pos}")
+
                     previous_distance = distance
 
-                    energy = energy + (distance)**2
+                    energy = 0.01*(distance)**2
+                    print(f"distance shape: {distance.shape}")
+                    # energy = energy + 0.01*(distance)**2 # maybe have coefficient / weight decrease over time
                     print(f"new energy is: {energy}")
             # After the loop, you can print the tracked distances
             print("Distances over time:")

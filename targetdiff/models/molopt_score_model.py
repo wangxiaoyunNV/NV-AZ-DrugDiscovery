@@ -866,7 +866,7 @@ class ScorePosNet3D(nn.Module):
             
             ########################
             # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
-            energy_pred = energy_predictor.vanDerWaals(pos0_from_e).requires_grad_() # x_0_pred is the initial predicted ligand position without injected noise 
+            energy_pred = energy_predictor.vanDerWaals(pos0_from_e) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
@@ -892,7 +892,7 @@ class ScorePosNet3D(nn.Module):
 ############################
             # # Retain gradients for intermediate tensors if needed
             # init_ligand_pos.retain_grad()
-            energy_pred.retain_grad()
+            # energy_pred.retain_grad()
 
             energy_pred.backward()
             # energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
@@ -960,10 +960,10 @@ class ScorePosNet3D(nn.Module):
             
             print(f"enable LIGAND_POS: {torch.is_grad_enabled()}")
             # init_ligand_pos = ligand_pos_next - guidance_weight * energy_grads['init_ligand_pos'] # ligand pos at next time step is predicted position due to targetdiff + noise due to energy gradients 
-            init_ligand_pos = ligand_pos_next - guidance_weight * energy_pred.grad
+            init_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad
             # init_ligand_pos = ligand_pos_next 
             print(f"at time: {i}") 
-            print(f"subtract {guidance_weight * energy_pred.grad}")
+            print(f"subtract {guidance_weight * init_ligand_pos.grad}")
             # print(f"new init_ligand_pos: {init_ligand_pos}")
             ########################
 

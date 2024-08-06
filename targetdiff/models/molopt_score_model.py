@@ -822,6 +822,7 @@ class ScorePosNet3D(nn.Module):
         # time sequence
         time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
         for i in tqdm(time_seq, desc='sampling', total=len(time_seq)):
+            print(f"number of iterations in time_seq: {len(time_seq)}")
             t = torch.full(size=(num_graphs,), fill_value=i, dtype=torch.long, device=protein_pos.device)
             print(f"enable critic: {torch.is_grad_enabled()}")
             preds = self(
@@ -842,13 +843,17 @@ class ScorePosNet3D(nn.Module):
             # Compute posterior mean and variance
             if self.model_mean_type == 'noise':
                 pred_pos_noise = preds['pred_ligand_pos'] - init_ligand_pos
+                print(f"pred_pos_noise requires grad: {pred_pos_noise.requires_grad}")
                 pos0_from_e = self._predict_x0_from_eps(xt=init_ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand)
                 v0_from_e = preds['pred_ligand_v']
             elif self.model_mean_type == 'C0':
+                print("got to C0")
                 pos0_from_e = preds['pred_ligand_pos']
                 v0_from_e = preds['pred_ligand_v']
             else:
                 raise ValueError
+            
+            print(f"enable pos0_from_e: {torch.is_grad_enabled()}")
 
             pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=init_ligand_pos, t=t, batch=batch_ligand)
             pos_log_variance = extract(self.posterior_logvar, t, batch_ligand)
@@ -857,9 +862,13 @@ class ScorePosNet3D(nn.Module):
             ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
                 init_ligand_pos)
             
+            print(f"enable q_pos_posterior: {torch.is_grad_enabled()}")
+            
             ########################
             # Forward pass through the energy predictor to get the predicted energy --> call vanDerWaals() function
             energy_pred = energy_predictor.vanDerWaals(pos0_from_e).requires_grad_() # x_0_pred is the initial predicted ligand position without injected noise 
+            print(f"enable energy_predictor: {torch.is_grad_enabled()}")
+            # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
             print(f"energy_pred.requires_grad: {energy_pred.requires_grad}")
 
@@ -880,18 +889,23 @@ class ScorePosNet3D(nn.Module):
             print(f"before backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
             print(f"before backward_pass batch_ligand: {batch_ligand.requires_grad}")
 
-            # Retain gradients for intermediate tensors if needed
-            init_ligand_pos.retain_grad()
+############################
+            # # Retain gradients for intermediate tensors if needed
+            # init_ligand_pos.retain_grad()
+            energy_pred.retain_grad()
 
-            # energy_pred.backward()
-            energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
-
+            energy_pred.backward()
+            # energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
+############################
+            print(f"enable energy_pred.backward: {torch.is_grad_enabled()}")
             print("Shape of energy_pred after backward():", (energy_pred.shape))
             # Print the gradients of energy_pred (if needed)
             if energy_pred.grad is not None:
                 print(f"\nenergy_pred.grad: {energy_pred.grad}")
             else:
                 print(f"energy_pred.grad is None")
+
+            print(f"init_ligand_pos grad: {init_ligand_pos.grad}")
 
             print(f"after backward_pass protein_pos: {protein_pos.requires_grad}")
             print(f"after backward_pass protein_v: {protein_v.requires_grad}")
@@ -919,6 +933,23 @@ class ScorePosNet3D(nn.Module):
             energy_grads = {}
             # Print gradients of tensors in x_t after backward pass and store them in the dictionary
             print("\nGradients of tensors in x_t after backward pass:")
+
+########################
+            for key, tensor in x_t.items():
+                if torch.isnan(tensor).any():
+                    print(f"x_t (Tensor):")
+                    print(f"  Contains NaN values.")
+                    # Optionally, print the tensor values and their NaN status
+                    for i in range(tensor.numel()):
+                        value = tensor.flatten()[i]
+                        is_nan = torch.isnan(value).item()
+                        print(f"  Element {i}: {value.item()} (NaN: {is_nan})")
+                else:
+                    print(f"energy_grads (Tensor):")
+                    print(f"  Does not contain NaN values.")
+
+#########################
+
             for key, tensor in x_t.items():
                 if tensor.grad is not None:
                     print(f"x_t[{key}].grad: {tensor.grad}")
@@ -926,8 +957,14 @@ class ScorePosNet3D(nn.Module):
                 else:
                     print(f"x_t[{key}].grad is None")
                     energy_grads[key] = None
-
-            init_ligand_pos = ligand_pos_next - guidance_weight * energy_grads['init_ligand_pos'] # ligand pos at next time step is predicted position due to targetdiff + noise due to energy gradients 
+            
+            print(f"enable LIGAND_POS: {torch.is_grad_enabled()}")
+            # init_ligand_pos = ligand_pos_next - guidance_weight * energy_grads['init_ligand_pos'] # ligand pos at next time step is predicted position due to targetdiff + noise due to energy gradients 
+            init_ligand_pos = ligand_pos_next - guidance_weight * energy_pred.grad
+            # init_ligand_pos = ligand_pos_next 
+            print(f"at time: {i}") 
+            print(f"subtract {guidance_weight * energy_pred.grad}")
+            # print(f"new init_ligand_pos: {init_ligand_pos}")
             ########################
 
             if not pos_only:
@@ -943,6 +980,12 @@ class ScorePosNet3D(nn.Module):
             ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
             pos_traj.append(ori_ligand_pos.clone().cpu())
             v_traj.append(init_ligand_v.clone().cpu())
+
+            ##################
+            init_ligand_pos = init_ligand_pos.detach()
+            # print(f"detached init_ligand_pos: {init_ligand_pos}")
+            # generated_molecules_x_t = {key: tensor.detach() for key, tensor in generated_molecules_x_t.items()}
+            ##################
 
         init_ligand_pos = init_ligand_pos + offset[batch_ligand]
 

@@ -159,19 +159,55 @@ class energyPredictor:
         
         xt = init_ligand_pos # we skip out on updating gradients of xt, don't treat xt as a learnable neural network
         ori_x0 = xt + offset[self.batch_ligand] # ori_x0 is the actual (not predicted) original ligand position prior to any noise, it is used to calc clash loss as a baseline for comparing how the current ligand position deviates or clashes with the protein pocket
+        
+        # Initialize lists to store distances
+        distances = []
+
+        # Assume `energy` and `previous_distance` are defined
+        previous_distance = float('inf')  # Start with a large initial value for comparison
 
         if self.energy_drift_opt is not None:
             for drift in self.energy_drift_opt:
                 if drift['type'] == 'clash':
+                    num_drifts = sum(1 for drift in self.energy_drift_opt if drift['type'] == 'clash')
+                    print(f"Number of drifts: {num_drifts}")
+                    print(f"drift: {drift}")
                     energy = compute_batch_clash_loss(
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
+                    # add distance penalty term here between ligand and protein
+                    print(f"old energy is: {energy}")
+                    print(f"protein_pos shape: {protein_pos.shape}")
+                    print(f"init_ligand_pos shape: {init_ligand_pos.shape}")
+                    print(f"x_0_pred shape: {x_0_pred.shape}")
+                    print(f"ori_x0 shape: {ori_x0.shape}")
+                    protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
+                    print(f"protein_center: {protein_center}")
+                    ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
+                    print(f"ligand_center: {ligand_center}")
+                    distance = torch.norm(protein_center - ligand_center)  # Scalar
+                    print(f"distance: {distance}")
+                    distances.append(distance.item())
+                    # Check if distance decreased compared to the previous step
+                    if previous_distance != float('inf'):
+                        if distance < previous_distance:
+                            print(f"Distance decreased from {previous_distance} to {distance}")
+                        else:
+                            print(f"Distance increased from {previous_distance} to {distance}")
 
+                    previous_distance = distance
+
+                    energy = energy + (distance)**2
+                    print(f"new energy is: {energy}")
+            # After the loop, you can print the tracked distances
+            print("Distances over time:")
+            for i, dist in enumerate(distances):
+                print(f"Step {i}: Distance = {dist}")
         # constant_energy = torch.rand(1, dtype=torch.float32, device=self.protein_pos.device)
         # print(f"constant_energy: {constant_energy}")
         print(f"energy is: {energy}")
         return energy
-    
+
         # if energy_drift_opt is not None:
         #     all_energy_grad = 0.
         #     xt = ligand_pos

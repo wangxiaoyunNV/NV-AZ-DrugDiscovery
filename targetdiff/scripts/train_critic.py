@@ -99,8 +99,8 @@ def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_ene
     '''
     for key, tensor in preds.items():
         requires_grad_status = tensor.requires_grad
-        print(f"tensor in eps_pred[{key}]: {tensor}")
-        print(f"  Requires gradients: {requires_grad_status}")
+        # print(f"tensor in eps_pred[{key}]: {tensor}")
+        print(f"tensor in eps_pred[{key}] Requires gradients: {requires_grad_status}")
 
     # # Compute the predicted x_0 from the predicted noise
     # x_0_pred = diffusion_model._predict_x0_from_eps(x_t, eps_pred, t, batch_ligand) # predicts initial state x0 from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
@@ -346,6 +346,7 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
         # )
 
 ########################################
+        print(f"enable sample_diffusion_with_energy call: {torch.is_grad_enabled()}")
         generated_molecules_x_t = diffusion_model.sample_diffusion_with_energy(
             protein_pos=batch.protein_pos, 
             protein_v=batch.protein_atom_feature.float(), 
@@ -360,9 +361,6 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
             pos_only=pos_only
         )
 
-##################
-        generated_molecules_x_t = {key: tensor.detach() for key, tensor in generated_molecules_x_t.items()}
-##################
 # to run targetdiff's sampling process --> this one works
         # generated_molecules_x_t = diffusion_model.sample_diffusion(
         #     protein_pos=batch.protein_pos,
@@ -397,7 +395,7 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
 
         all_step_pos = [[] for _ in range(n_data)]
         for p in ligand_pos_traj:  # step_i
-            p_array = p.cpu().numpy().astype(np.float64)
+            p_array = p.detach().cpu().numpy().astype(np.float64)
             for k in range(n_data):
                 all_step_pos[k].append(p_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]])
         all_step_pos = [np.stack(step_pos) for step_pos in

@@ -844,10 +844,17 @@ class ScorePosNet3D(nn.Module):
         if num_steps is None:
             num_steps = self.num_timesteps
         num_graphs = batch_protein.max().item() + 1
-
+#####################
         # protein_pos, init_ligand_pos, offset = center_pos(
         #     protein_pos, init_ligand_pos, batch_protein, batch_ligand, mode=center_pos_mode)
         offset = 0.
+
+        # Initialize lists to store distances
+        distances = []
+
+        # Assume `energy` and `previous_distance` are defined
+        previous_distance = float('inf')  # Start with a large initial value for comparison
+#####################
 
         pos_traj, v_traj = [], []
         v0_pred_traj, vt_pred_traj = [], []
@@ -910,7 +917,8 @@ class ScorePosNet3D(nn.Module):
             # pos0_from_e_copy = pos0_from_e.clone().detach()
             # pos0_from_e_copy = pos0_from_e_copy.requires_grad_(True)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e_copy)
-            energy_pred = energy_predictor.vanDerWaals(pos0_from_e) # x_0_pred is the initial predicted ligand position without injected noise 
+            # energy_pred = energy_predictor.vanDerWaals(pos0_from_e)
+            energy_pred, previous_distance, distances = energy_predictor.vanDerWaals(pos0_from_e, previous_distance, distances) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")

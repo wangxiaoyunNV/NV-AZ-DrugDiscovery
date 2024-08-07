@@ -147,7 +147,8 @@ class energyPredictor:
         #             energy_grad = 0.
 
 
-    def vanDerWaals(self, x_0_pred):
+    def vanDerWaals(self, x_0_pred, previous_distance, distances):
+    # def vanDerWaals(self, x_0_pred):
         # heuristic / van der waals equation goes here
 
         # x_0_pred is the initial ligand pos
@@ -160,11 +161,11 @@ class energyPredictor:
         xt = init_ligand_pos # we skip out on updating gradients of xt, don't treat xt as a learnable neural network
         ori_x0 = xt + offset[self.batch_ligand] # ori_x0 is the actual (not predicted) original ligand position prior to any noise, it is used to calc clash loss as a baseline for comparing how the current ligand position deviates or clashes with the protein pocket
         
-        # Initialize lists to store distances
-        distances = []
+        # # Initialize lists to store distances
+        # distances = []
 
-        # Assume `energy` and `previous_distance` are defined
-        previous_distance = float('inf')  # Start with a large initial value for comparison
+        # # Assume `energy` and `previous_distance` are defined
+        # previous_distance = float('inf')  # Start with a large initial value for comparison
 
         if self.energy_drift_opt is not None:
             for drift in self.energy_drift_opt:
@@ -212,7 +213,8 @@ class energyPredictor:
         # constant_energy = torch.rand(1, dtype=torch.float32, device=self.protein_pos.device)
         # print(f"constant_energy: {constant_energy}")
         print(f"energy is: {energy}")
-        return energy
+        return energy, previous_distance, distances
+        # return energy
 
         # if energy_drift_opt is not None:
         #     all_energy_grad = 0.

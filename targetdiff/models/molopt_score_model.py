@@ -854,6 +854,8 @@ class ScorePosNet3D(nn.Module):
 
         # Assume `energy` and `previous_distance` are defined
         previous_distance = float('inf')  # Start with a large initial value for comparison
+
+        clash_losses = []
 #####################
 
         pos_traj, v_traj = [], []
@@ -918,7 +920,7 @@ class ScorePosNet3D(nn.Module):
             # pos0_from_e_copy = pos0_from_e_copy.requires_grad_(True)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e_copy)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e)
-            energy_pred, previous_distance, distances = energy_predictor.vanDerWaals(pos0_from_e, previous_distance, distances) # x_0_pred is the initial predicted ligand position without injected noise 
+            energy_pred, previous_distance, distances = energy_predictor.vanDerWaals(pos0_from_e, previous_distance, distances, clash_losses) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")

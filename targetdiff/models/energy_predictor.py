@@ -147,7 +147,7 @@ class energyPredictor:
         #             energy_grad = 0.
 
 
-    def vanDerWaals(self, x_0_pred, previous_distance, distances):
+    def vanDerWaals(self, x_0_pred, previous_distance, distances, clash_losses):
     # def vanDerWaals(self, x_0_pred):
         # heuristic / van der waals equation goes here
 
@@ -173,12 +173,12 @@ class energyPredictor:
                     num_drifts = sum(1 for drift in self.energy_drift_opt if drift['type'] == 'clash')
                     print(f"Number of drifts: {num_drifts}")
                     print(f"drift: {drift}")
-                    energy = compute_batch_clash_loss(
+                    loss_clash = compute_batch_clash_loss(
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
                     # add distance penalty term here between ligand and protein
-                    print(f"old energy type: {energy.shape}")
-                    print(f"old energy is: {energy}")
+                    print(f"loss clash type: {loss_clash.shape}")
+                    print(f"loss clash is: {loss_clash}")
                     print(f"protein_pos shape: {protein_pos.shape}")
                     print(f"init_ligand_pos shape: {init_ligand_pos.shape}")
                     print(f"x_0_pred shape: {x_0_pred.shape}")
@@ -191,6 +191,7 @@ class energyPredictor:
                     print("distance: ", distance)
                     print(f"distance: {distance}")
                     distances.append(distance.item())
+                    clash_losses.append(loss_clash.item())
                     # Check if distance decreased compared to the previous step
                     if previous_distance != float('inf'):
                         if distance < previous_distance:
@@ -202,14 +203,20 @@ class energyPredictor:
 
                     previous_distance = distance
 
-                    energy = 0.01*(distance)**2
+                    distance_penalty = 0.05*(distance)**2
+                    energy = loss_clash + distance_penalty
                     print(f"distance shape: {distance.shape}")
                     # energy = energy + 0.01*(distance)**2 # maybe have coefficient / weight decrease over time
-                    print(f"new energy is: {energy}")
+                    print(f"distance penalty is: {distance_penalty}")
+                    print(f"total energy is: {energy}")
             # After the loop, you can print the tracked distances
             print("Distances over time:")
             for i, dist in enumerate(distances):
                 print(f"Step {i}: Distance = {dist}")
+
+            print("Clash losses over time:")
+            for i, clash_loss in enumerate(clash_losses):
+                print(f"Step {i}: Clash Loss = {clash_loss}")
         # constant_energy = torch.rand(1, dtype=torch.float32, device=self.protein_pos.device)
         # print(f"constant_energy: {constant_energy}")
         print(f"energy is: {energy}")

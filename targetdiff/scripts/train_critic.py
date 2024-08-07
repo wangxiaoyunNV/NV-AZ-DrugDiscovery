@@ -439,7 +439,7 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', type=int, default=32, help='Batch size for training and validation')
     parser.add_argument('--noise_dim', type=int, default=128, help='Dimensionality of the initial noise')
     # parser.add_argument('--timesteps', type=int, default=1000, help='Number of diffusion timesteps')
-    parser.add_argument('--timesteps', type=int, default=10, help='Number of diffusion timesteps')
+    parser.add_argument('--timesteps', type=int, default=100, help='Number of diffusion timesteps')
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
 
     # for energy heuristic

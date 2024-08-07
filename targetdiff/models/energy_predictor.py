@@ -197,7 +197,7 @@ class energyPredictor:
                         else:
                             print(f"Distance increased from {previous_distance} to {distance}")
 
-                    print(f"{init_ligand_pos}")
+                    # print(f"init_ligand_pos: {init_ligand_pos}")
 
                     previous_distance = distance
 

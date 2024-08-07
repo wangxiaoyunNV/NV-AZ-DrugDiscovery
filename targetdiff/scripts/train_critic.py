@@ -389,7 +389,7 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16,
 
         # unbatch pos
         ligand_cum_atoms = np.cumsum([0] + ligand_num_atoms)
-        ligand_pos_array = ligand_pos.cpu().numpy().astype(np.float64)
+        ligand_pos_array = ligand_pos.detach().cpu().numpy().astype(np.float64)
         all_pred_pos += [ligand_pos_array[ligand_cum_atoms[k]:ligand_cum_atoms[k + 1]] for k in
                             range(n_data)]  # num_samples * [num_atoms_i, 3]
 
@@ -522,6 +522,11 @@ if __name__ == '__main__':
     ).to(args.device)
     diffusion_model.load_state_dict(ckpt['model'])
     logger.info(f'Successfully load the model! {config.model.checkpoint}')
+
+#############
+    # for param in diffusion_model.parameters(): 
+    #     param.requires_grad = False
+#############
 
     data = test_set[args.data_id]
 

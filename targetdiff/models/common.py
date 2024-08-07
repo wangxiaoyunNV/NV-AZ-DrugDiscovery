@@ -121,11 +121,11 @@ def compose_context(h_protein, h_ligand, pos_protein, pos_ligand, batch_protein,
     # previous version has problems when ligand atom types are fixed
     # (due to sorting randomly in case of same element)
 
-    print(f"compose_context 1 protein_pos requires grad: {h_protein.requires_grad}")
-    print(f"compose_context 1 protein_v requires grad: {h_ligand.requires_grad}")
-    print(f"compose_context 1 batch_protein requires grad: {pos_protein.requires_grad}")
+    print(f"compose_context 1 h_protein requires grad: {h_protein.requires_grad}")
+    print(f"compose_context 1 h_init_ligand requires grad: {h_ligand.requires_grad}")
+    print(f"compose_context 1 pos_protein requires grad: {pos_protein.requires_grad}")
     print(f"compose_context 1 init_ligand_pos requires grad: {pos_ligand.requires_grad}")
-    print(f"compose_context 1 init_ligand_v requires grad: {batch_protein.requires_grad}")
+    print(f"compose_context 1 batch_protein requires grad: {batch_protein.requires_grad}")
     print(f"compose_context 1 batch_ligand requires grad: {batch_ligand.requires_grad}")
 
     batch_ctx = torch.cat([batch_protein, batch_ligand], dim=0)
@@ -137,18 +137,22 @@ def compose_context(h_protein, h_ligand, pos_protein, pos_ligand, batch_protein,
         torch.ones([batch_ligand.size(0)], device=batch_ligand.device).bool(),
     ], dim=0)[sort_idx]
 
-    print(f"compose_context 2 protein_pos requires grad: {h_protein.requires_grad}")
-    print(f"compose_context 2 protein_v requires grad: {h_ligand.requires_grad}")
-    print(f"compose_context 2 batch_protein requires grad: {pos_protein.requires_grad}")
+    print(f"compose_context 2 h_protein requires grad: {h_protein.requires_grad}")
+    print(f"compose_context 2 h_init_ligand requires grad: {h_ligand.requires_grad}")
+    print(f"compose_context 2 pos_protein requires grad: {pos_protein.requires_grad}")
     print(f"compose_context 2 init_ligand_pos requires grad: {pos_ligand.requires_grad}")
-    print(f"compose_context 2 init_ligand_v requires grad: {batch_protein.requires_grad}")
+    print(f"compose_context 2 batch_protein requires grad: {batch_protein.requires_grad}")
     print(f"compose_context 2 batch_ligand requires grad: {batch_ligand.requires_grad}")
 
     batch_ctx = batch_ctx[sort_idx]
     h_ctx = torch.cat([h_protein, h_ligand], dim=0)[sort_idx]  # (N_protein+N_ligand, H)
     pos_ctx = torch.cat([pos_protein, pos_ligand], dim=0)[sort_idx]  # (N_protein+N_ligand, 3)
+    # print("pos_ctx: ", pos_ctx)
+    # print("pos_ligand: ", pos_ligand)
     print(f"enable compose: {torch.is_grad_enabled()}")
-    
+
+    # pos_ctx.sum().backward()
+    # print(f"compose pos_ligand.grad: {pos_ligand.grad}")
     # print(f"pos_ctx_requires_grad: {pos_ctx.requires_grad}")
     # # print(f"pos_ctx: {pos_ctx}")
     # print(f"pos_protein_requires_grad: {pos_protein.requires_grad}")
@@ -156,11 +160,11 @@ def compose_context(h_protein, h_ligand, pos_protein, pos_ligand, batch_protein,
     # print(f"pos_ligand_requires_grad: {pos_ligand.requires_grad}")
     # # print(f"pos_ligand: {pos_ligand}")
 
-    print(f"compose_context 3 protein_pos requires grad: {h_protein.requires_grad}")
-    print(f"compose_context 3 protein_v requires grad: {h_ligand.requires_grad}")
-    print(f"compose_context 3 batch_protein requires grad: {pos_protein.requires_grad}")
+    print(f"compose_context 3 h_protein requires grad: {h_protein.requires_grad}")
+    print(f"compose_context 3 h_init_ligand requires grad: {h_ligand.requires_grad}")
+    print(f"compose_context 3 pos_protein requires grad: {pos_protein.requires_grad}")
     print(f"compose_context 3 init_ligand_pos requires grad: {pos_ligand.requires_grad}")
-    print(f"compose_context 3 init_ligand_v requires grad: {batch_protein.requires_grad}")
+    print(f"compose_context 3 batch_protein requires grad: {batch_protein.requires_grad}")
     print(f"compose_context 3 batch_ligand requires grad: {batch_ligand.requires_grad}")
 
     return h_ctx, pos_ctx, batch_ctx, mask_ligand

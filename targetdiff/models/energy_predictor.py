@@ -16,6 +16,12 @@ print(sys.path)
 from modules.van_der_waals import compute_batch_clash_loss
 from torch_scatter import scatter_mean
 
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
+import plotly.graph_objects as go
+import webbrowser
+import json
+
 class energyPredictor:
     def __init__(self, config, protein_pos, batch_protein, batch_ligand, energy_drift_opt):
         self.config = config
@@ -147,25 +153,158 @@ class energyPredictor:
         #             energy_grad = 0.
 
 
-    def vanDerWaals(self, x_0_pred, previous_distance, distances, clash_losses):
-    # def vanDerWaals(self, x_0_pred):
-        # heuristic / van der waals equation goes here
+    # def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses):
+    # # def vanDerWaals(self, x_0_pred):
+    #     # heuristic / van der waals equation goes here
 
-        # x_0_pred is the initial ligand pos
-        print("protein_pos in vanDerWaals():", self.protein_pos)
-        print("Type of protein_pos in vanDerWaals():", type(self.protein_pos))
-        # center pos
-        # self.center_pos_mode = self.config.sample.center_pos_mode  # ['none', 'protein']
+    #     # x_0_pred is the initial ligand pos
+    #     print("protein_pos in vanDerWaals():", self.protein_pos)
+    #     print("Type of protein_pos in vanDerWaals():", type(self.protein_pos))
+    #     # center pos
+    #     # self.center_pos_mode = self.config.sample.center_pos_mode  # ['none', 'protein']
+    #     protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
+        
+    #     xt = init_ligand_pos # we skip out on updating gradients of xt, don't treat xt as a learnable neural network
+    #     ori_x0 = xt + offset[self.batch_ligand] # ori_x0 is the actual (not predicted) original ligand position prior to any noise, it is used to calc clash loss as a baseline for comparing how the current ligand position deviates or clashes with the protein pocket
+        
+    #     # # Initialize lists to store distances
+    #     # distances = []
+
+    #     # # Assume `energy` and `previous_distance` are defined
+    #     # previous_distance = float('inf')  # Start with a large initial value for comparison
+
+    #     if self.energy_drift_opt is not None:
+    #         for drift in self.energy_drift_opt:
+    #             if drift['type'] == 'clash':
+    #                 num_drifts = sum(1 for drift in self.energy_drift_opt if drift['type'] == 'clash')
+    #                 print(f"Number of drifts: {num_drifts}")
+    #                 print(f"drift: {drift}")
+    #                 loss_clash = compute_batch_clash_loss(
+    #                     self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
+    #                     sigma=drift['sigma'], surface_ct=drift['gamma'])
+    #                 # add distance penalty term here between ligand and protein
+    #                 print(f"loss clash type: {loss_clash.shape}")
+    #                 print(f"loss clash is: {loss_clash}")
+    #                 print(f"protein_pos shape: {protein_pos.shape}")
+    #                 print(f"init_ligand_pos shape: {init_ligand_pos.shape}")
+    #                 print(f"x_0_pred shape: {x_0_pred.shape}")
+    #                 print(f"ori_x0 shape: {ori_x0.shape}")
+    #                 protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
+    #                 print(f"protein_center: {protein_center}")
+    #                 ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
+    #                 print(f"ligand_center: {ligand_center}")
+    #                 # distance = torch.norm(protein_center - ligand_center)  # Scalar
+    #                 distance_vector = ligand_center - protein_center  # Vector difference
+    #                 # print("distance: ", distance)
+    #                 # print(f"distance: {distance}")
+    #                 print("distance: ", distance_vector)
+    #                 print(f"distance: {distance_vector}")
+    #                 # distances.append(distance.item())
+    #                 distances.append(distance_vector.tolist())  # Append as list for easy viewing
+    #                 clash_losses.append(loss_clash.item())
+    #                 # Check if distance decreased compared to the previous step
+    #                 # if previous_distance != float('inf'):
+    #                 #     if distance < previous_distance:
+    #                 #         print(f"Distance decreased from {previous_distance} to {distance}")
+    #                 #     else:
+    #                 #         print(f"Distance increased from {previous_distance} to {distance}")
+
+    #                 if previous_distance_vector is not None:
+    #                     if (distance_vector - previous_distance_vector).norm() < 1e-6:
+    #                         print(f"Distance vector remained approximately the same.")
+    #                     else:
+    #                         print(f"Distance vector changed from {previous_distance_vector} to {distance_vector}")
+
+
+    #                 # print(f"init_ligand_pos: {init_ligand_pos}")
+
+    #                 # previous_distance = distance
+    #                 # previous_distance_vector = distance_vector
+
+    #                 # distance_penalty = 0.05*(distance)**2
+
+    #                 distance_magnitude = torch.norm(distance_vector)  # Magnitude of the vector
+    #                 distance_penalty = 0.05 * (distance_magnitude) ** 2
+
+    #                 energy = loss_clash + distance_penalty
+    #                 # print(f"distance shape: {distance.shape}")
+    #                 print(f"distance vector: {distance_vector}")
+    #                 print(f"distance magnitude: {distance_magnitude}")
+    #                 # energy = energy + 0.01*(distance)**2 # maybe have coefficient / weight decrease over time
+    #                 print(f"distance penalty is: {distance_penalty}")
+    #                 print(f"total energy is: {energy}")
+    #         # After the loop, you can print the tracked distances
+    #         print("Distances over time:")
+    #         for i, dist in enumerate(distances):
+    #             print(f"Step {i}: Distance = {dist}")
+
+    #         print("Clash losses over time:")
+    #         for i, clash_loss in enumerate(clash_losses):
+    #             print(f"Step {i}: Clash Loss = {clash_loss}")
+    #     # constant_energy = torch.rand(1, dtype=torch.float32, device=self.protein_pos.device)
+    #     # print(f"constant_energy: {constant_energy}")
+    #     print(f"energy is: {energy}")
+    #     plot(distances, clash_losses)
+    #     print("plotting...")
+    #     return energy, previous_distance_vector, distances
+    #     # return energy
+
+#######################################################
+    # def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions):
+    #     # Center pos
+    #     protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
+        
+    #     xt = init_ligand_pos  # Skip updating gradients
+    #     ori_x0 = xt + offset[self.batch_ligand]  # Original ligand position
+
+    #     if self.energy_drift_opt is not None:
+    #         for drift in self.energy_drift_opt:
+    #             if drift['type'] == 'clash':
+    #                 num_drifts = sum(1 for drift in self.energy_drift_opt if drift['type'] == 'clash')
+    #                 print(f"Number of drifts: {num_drifts}")
+    #                 print(f"drift: {drift}")
+    #                 loss_clash = compute_batch_clash_loss(
+    #                     self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
+    #                     sigma=drift['sigma'], surface_ct=drift['gamma'])
+                    
+    #                 protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
+    #                 ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
+    #                 distance_vector = ligand_center - protein_center  # Vector difference
+                    
+    #                 distances.append(distance_vector.tolist())  # Append as list for easy viewing
+    #                 clash_losses.append(loss_clash.item())
+
+    #                 if previous_distance_vector is not None:
+    #                     if (distance_vector - previous_distance_vector).norm() < 1e-6:
+    #                         print(f"Distance vector remained approximately the same.")
+    #                     else:
+    #                         print(f"Distance vector changed from {previous_distance_vector} to {distance_vector}")
+
+    #                 distance_magnitude = torch.norm(distance_vector)  # Magnitude of the vector
+    #                 distance_penalty = 0.1 * (distance_magnitude) ** 2
+    #                 energy = loss_clash + distance_penalty
+
+    #                 protein_positions.append(protein_center.tolist())
+    #                 ligand_positions.append(ligand_center.tolist())
+
+    #             print("Distances over time:")
+    #             for i, dist in enumerate(distances):
+    #                 print(f"Step {i}: Distance = {dist}")
+
+    #             print("Clash losses over time:")
+    #             for i, clash_loss in enumerate(clash_losses):
+    #                 print(f"Step {i}: Clash Loss = {clash_loss}")
+        
+    #     print(f"energy is: {energy}")
+
+    #     return energy, previous_distance_vector, distances, protein_positions, ligand_positions
+########################################################
+    def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_radii, ligand_radii):
+        # Center pos
         protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
         
-        xt = init_ligand_pos # we skip out on updating gradients of xt, don't treat xt as a learnable neural network
-        ori_x0 = xt + offset[self.batch_ligand] # ori_x0 is the actual (not predicted) original ligand position prior to any noise, it is used to calc clash loss as a baseline for comparing how the current ligand position deviates or clashes with the protein pocket
-        
-        # # Initialize lists to store distances
-        # distances = []
-
-        # # Assume `energy` and `previous_distance` are defined
-        # previous_distance = float('inf')  # Start with a large initial value for comparison
+        xt = init_ligand_pos  # Skip updating gradients
+        ori_x0 = xt + offset[self.batch_ligand]  # Original ligand position
 
         if self.energy_drift_opt is not None:
             for drift in self.energy_drift_opt:
@@ -176,72 +315,41 @@ class energyPredictor:
                     loss_clash = compute_batch_clash_loss(
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
-                    # add distance penalty term here between ligand and protein
-                    print(f"loss clash type: {loss_clash.shape}")
-                    print(f"loss clash is: {loss_clash}")
-                    print(f"protein_pos shape: {protein_pos.shape}")
-                    print(f"init_ligand_pos shape: {init_ligand_pos.shape}")
-                    print(f"x_0_pred shape: {x_0_pred.shape}")
-                    print(f"ori_x0 shape: {ori_x0.shape}")
+                    
                     protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
-                    print(f"protein_center: {protein_center}")
                     ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
-                    print(f"ligand_center: {ligand_center}")
-                    distance = torch.norm(protein_center - ligand_center)  # Scalar
-                    print("distance: ", distance)
-                    print(f"distance: {distance}")
-                    distances.append(distance.item())
+                    distance_vector = ligand_center - protein_center  # Vector difference
+                    
+                    distances.append(distance_vector.tolist())  # Append as list for easy viewing
                     clash_losses.append(loss_clash.item())
-                    # Check if distance decreased compared to the previous step
-                    if previous_distance != float('inf'):
-                        if distance < previous_distance:
-                            print(f"Distance decreased from {previous_distance} to {distance}")
+
+                    if previous_distance_vector is not None:
+                        if (distance_vector - previous_distance_vector).norm() < 1e-6:
+                            print(f"Distance vector remained approximately the same.")
                         else:
-                            print(f"Distance increased from {previous_distance} to {distance}")
+                            print(f"Distance vector changed from {previous_distance_vector} to {distance_vector}")
 
-                    # print(f"init_ligand_pos: {init_ligand_pos}")
-
-                    previous_distance = distance
-
-                    distance_penalty = 0.05*(distance)**2
+                    distance_magnitude = torch.norm(distance_vector)  # Magnitude of the vector
+                    distance_penalty = 0.05 * (distance_magnitude) ** 2
                     energy = loss_clash + distance_penalty
-                    print(f"distance shape: {distance.shape}")
-                    # energy = energy + 0.01*(distance)**2 # maybe have coefficient / weight decrease over time
-                    print(f"distance penalty is: {distance_penalty}")
-                    print(f"total energy is: {energy}")
-            # After the loop, you can print the tracked distances
-            print("Distances over time:")
-            for i, dist in enumerate(distances):
-                print(f"Step {i}: Distance = {dist}")
 
-            print("Clash losses over time:")
-            for i, clash_loss in enumerate(clash_losses):
-                print(f"Step {i}: Clash Loss = {clash_loss}")
-        # constant_energy = torch.rand(1, dtype=torch.float32, device=self.protein_pos.device)
-        # print(f"constant_energy: {constant_energy}")
-        print(f"energy is: {energy}")
-        return energy, previous_distance, distances
-        # return energy
+                    # Append positions and radii
+                    protein_positions.append([protein_center.tolist(), protein_radii])
+                    ligand_positions.append([ligand_center.tolist(), ligand_radii])
 
-        # if energy_drift_opt is not None:
-        #     all_energy_grad = 0.
-        #     xt = ligand_pos
-        #     xt.requires_grad = True
+                    
+                    # protein_positions.append(protein_center.tolist())
+                    # ligand_positions.append(ligand_center.tolist())
 
-        #     for drift in energy_drift_opt:
-        #         energy_grad = 0.
-        #         if drift['type'] == 'clash':
-        #             with torch.enable_grad():
-        #                 ori_x0 = xt + offset[batch_ligand]
-        #                 # energy = guidance.compute_batch_clash_loss(
-        #                 energy = compute_batch_clash_loss(
-        #                     full_protein_pos, ori_x0, full_batch_protein, batch_ligand,
-        #                     sigma=drift['sigma'], surface_ct=drift['gamma'])
-        #                 energy_grad = torch.autograd.grad(energy, xt)[0]
-        #                 if drift.get('scale', False):
-        #                     energy_grad *= extract(self.pos_score_coef, t, batch_ligand)
-        #         else:
-        #             raise ValueError(drift['type'])
-        #         # print(f"energy type: {drift['type']} grad norm: {energy_grad.norm(p=2)}")
-        #         all_energy_grad += energy_grad
-        #     pos_model_mean -= all_energy_grad
+                    # Print debug info
+                    print("Distances over time:")
+                    for i, dist in enumerate(distances[:2]):
+                        print(f"Step {i}: Distance = {dist}")
+
+                    print("Clash losses over time:")
+                    for i, clash_loss in enumerate(clash_losses[:2]):
+                        print(f"Step {i}: Clash Loss = {clash_loss}")
+            
+            print(f"energy is: {energy}")
+
+        return energy, previous_distance_vector, distances, protein_positions, ligand_positions

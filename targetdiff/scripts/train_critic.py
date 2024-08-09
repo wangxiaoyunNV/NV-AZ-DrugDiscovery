@@ -266,7 +266,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     }
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
-def obtain_x_t_values(config, diffusion_model, data, num_samples, batch_size=16, pos_only=False, sample_num_atoms='prior', device='cuda:0'): 
+def obtain_x_t_values(config, diffusion_model, data, num_samples, device, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
     all_pred_pos, all_pred_v = [], []
     all_pred_pos_traj, all_pred_v_traj = [], []
     # all_pred_v0_traj, all_pred_vt_traj = [], []
@@ -542,7 +542,7 @@ if __name__ == '__main__':
     }
     '''
     # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
 
     result = {
         'data': data,

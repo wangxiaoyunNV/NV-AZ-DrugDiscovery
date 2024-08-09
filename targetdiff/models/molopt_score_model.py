@@ -899,6 +899,9 @@ class ScorePosNet3D(nn.Module):
         # Initialize lists to store trajectory data
         protein_positions = []
         ligand_positions = []
+
+        protein_centers = []
+        ligand_centers = []
 #####################
 
         pos_traj, v_traj = [], []
@@ -966,7 +969,7 @@ class ScorePosNet3D(nn.Module):
             protein_radius = compute_radius(protein_pos)
             ligand_radius = compute_radius(init_ligand_pos)
             # energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions) # x_0_pred is the initial predicted ligand position without injected noise 
-            energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_radius, ligand_radius) # x_0_pred is the initial predicted ligand position without injected noise 
+            energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
@@ -1101,17 +1104,17 @@ class ScorePosNet3D(nn.Module):
 ############################
             # Save trajectories to JSON file
             trajectory_data = {
-                'protein_positions': protein_positions,
-                'ligand_positions': ligand_positions
+                'protein_centers': protein_centers,
+                'ligand_centers': ligand_centers
             }
 
 
-            print("Protein Positions:")
-            for i, pos in enumerate(trajectory_data['protein_positions']):
+            print("Protein Centers:")
+            for i, pos in enumerate(trajectory_data['protein_centers']):
                 print(f"Step {i}: {pos}")
 
-            print("\nLigand Positions:")
-            for i, pos in enumerate(trajectory_data['ligand_positions']):
+            print("\nLigand Centers:")
+            for i, pos in enumerate(trajectory_data['ligand_centers']):
                 print(f"Step {i}: {pos}")
             
             with open('trajectories.json', 'w') as f:
@@ -1134,7 +1137,7 @@ class ScorePosNet3D(nn.Module):
         # init_ligand_pos = init_ligand_pos + offset[batch_ligand]
         init_ligand_pos = init_ligand_pos
 
-        plot_3d_trajectory(protein_positions, ligand_positions)
+        plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
 
         return {
             'pos': init_ligand_pos,
@@ -1159,106 +1162,6 @@ def extract(coef, t, batch):
     out = coef[t][batch]
     return out.unsqueeze(-1)
 
-###########################################
-# def plot_3d_trajectory(protein_positions, ligand_positions):
-#     # Convert lists to tensors for plotting
-#     protein_positions = torch.tensor(protein_positions)
-#     ligand_positions = torch.tensor(ligand_positions)
-
-#     # Create a 3D plot using Plotly
-#     fig = go.Figure()
-
-#     # Add protein trajectory
-#     fig.add_trace(go.Scatter3d(
-#         x=protein_positions[:, 0],
-#         y=protein_positions[:, 1],
-#         z=protein_positions[:, 2],
-#         mode='lines+markers',
-#         name='Protein Trajectory',
-#         line=dict(color='blue', width=4),
-#         marker=dict(size=5, color='blue')
-#     ))
-
-#     # Add ligand trajectory
-#     fig.add_trace(go.Scatter3d(
-#         x=ligand_positions[:, 0],
-#         y=ligand_positions[:, 1],
-#         z=ligand_positions[:, 2],
-#         mode='lines+markers',
-#         name='Ligand Trajectory',
-#         line=dict(color='red', width=4),
-#         marker=dict(size=5, color='red')
-#     ))
-
-#     # Create frames for animation
-#     num_frames = min(len(protein_positions), len(ligand_positions))
-#     frames = [go.Frame(
-#         data=[
-#             go.Scatter3d(
-#                 x=protein_positions[:k+1, 0],
-#                 y=protein_positions[:k+1, 1],
-#                 z=protein_positions[:k+1, 2],
-#                 mode='lines+markers',
-#                 line=dict(color='blue', width=4),
-#                 marker=dict(size=5, color='blue')
-#             ),
-#             go.Scatter3d(
-#                 x=ligand_positions[:k+1, 0],
-#                 y=ligand_positions[:k+1, 1],
-#                 z=ligand_positions[:k+1, 2],
-#                 mode='lines+markers',
-#                 line=dict(color='red', width=4),
-#                 marker=dict(size=5, color='red')
-#             )
-#         ],
-#         name=f'Step {k}'
-#     ) for k in range(num_frames)]
-
-#     fig.frames = frames
-
-#     # Add animation controls
-#     fig.update_layout(
-#         updatemenus=[
-#             dict(
-#                 type='buttons',
-#                 showactive=False,
-#                 buttons=[
-#                     dict(
-#                         label='Play',
-#                         method='animate',
-#                         args=[None, dict(
-#                             frame=dict(duration=100, redraw=True),
-#                             fromcurrent=True,
-#                             transition=dict(duration=0)
-#                         )]
-#                     ),
-#                     dict(
-#                         label='Pause',
-#                         method='animate',
-#                         args=[[None], dict(
-#                             mode='immediate',
-#                             frame=dict(duration=0, redraw=True),
-#                             transition=dict(duration=0)
-#                         )]
-#                     )
-#                 ]
-#             )
-#         ],
-#         title='3D Animation of Protein and Ligand Trajectories',
-#         scene=dict(
-#             xaxis_title='X',
-#             yaxis_title='Y',
-#             zaxis_title='Z'
-#         )
-#     )
-
-#     # Save to HTML
-#     fig.write_html('3d_trajectory_animation.html')
-
-#     # Optionally open the HTML file in the default web browser
-#     html_file = '3d_trajectory_animation.html'
-#     webbrowser.open('file://' + os.path.realpath(html_file))
-
 def compute_radius(positions):
     # Compute the center of mass
     center_of_mass = positions.mean(dim=0)
@@ -1270,20 +1173,7 @@ def compute_radius(positions):
     radius = distances.max().item()
     return radius
 
-# def plot_sphere(center, radius, num_points=100):
-#     # Generate points on the surface of a sphere
-#     u = np.linspace(0, 2 * np.pi, num_points)
-#     v = np.linspace(0, np.pi, num_points)
-#     print(f"center: {center}")
-#     print(f"center[0]: {center[0]}")
-#     print(f"center[1]: {center[1]}")
-#     print(f"radius: {radius}")
-#     x = radius * np.outer(np.cos(u), np.sin(v)) + center[0]
-#     y = radius * np.outer(np.sin(u), np.sin(v)) + center[1]
-#     z = radius * np.outer(np.ones(num_points), np.cos(v)) + center[2]
-#     return x, y, z
-
-def plot_sphere(center, radius, num_points=100):
+def plot_sphere(center, radius, num_points=5):
     """
     Create a sphere in 3D space.
 
@@ -1295,96 +1185,139 @@ def plot_sphere(center, radius, num_points=100):
     u = np.linspace(0, 2 * np.pi, num_points)
     v = np.linspace(0, np.pi, num_points)
     u, v = np.meshgrid(u, v)
-    print(f"center: {center}")
-    print(f"center[0]: {center[0]}")
-    print(f"center[1]: {center[1]}")
+
+    print(f"center: {center}, shape: {center.shape}")
     print(f"radius: {radius}")
-    print(f"np.sin(v): {np.sin(v)}")
-    # Compute Cartesian coordinates
-    print("u:", u)
-    print("v:", v)
-
-    x = radius * np.sin(v) * np.cos(u)
-    y = radius * np.sin(v) * np.sin(u)
-    z = radius * np.cos(v)
-
-    print("x:", x)
-    print("y:", y)
-    print("z:", z)
+    
+    x = radius * np.sin(v) * np.cos(u) + center[0]
+    y = radius * np.sin(v) * np.sin(u) + center[1]
+    z = radius * np.cos(v) + center[2]
+    
     return x, y, z
 
-def plot_3d_trajectory(protein_positions, ligand_positions):
-    # Convert positions to lists of coordinates
-    protein_coords = [pos[0] for pos in protein_positions]
+def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
+    # Convert positions to lists of coordinates and radii
+    print(f"protein_positions: {protein_positions}")
+    protein_coords_traj = [pos[0] for pos in protein_positions]
+    protein_coords = protein_positions[0]
+    print(f"protein_coords: {protein_coords}")
+
     ligand_coords = [pos[0] for pos in ligand_positions]
+
+    ligand_coords = [ligand_positions[0]]
+
+    # Convert tensors to NumPy arrays and move to CPU if necessary
+    def to_numpy_array(coords):
+        return [pos.detach().cpu().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
+
+    protein_coords = to_numpy_array(protein_coords)
+    ligand_coords = to_numpy_array(ligand_coords)
+
+    protein_coords_traj = to_numpy_array(protein_coords_traj)
 
     # Create a 3D plot using Plotly
     fig = go.Figure()
+    
+    num_points = len(protein_coords_traj)
+    zeros_array = np.zeros(num_points)
 
+    print(f"protein_coords[0]: {protein_coords[0]}")
+    print(f"protein_coords[0][0]: {protein_coords[0][0]}")
     # Add protein trajectory
-    fig.add_trace(go.Scatter3d(
-        x=[pos[0] for pos in protein_coords],
-        y=[pos[1] for pos in protein_coords],
-        z=[pos[2] for pos in protein_coords],
-        mode='lines+markers',
-        name='Protein Trajectory',
-        line=dict(color='blue', width=4),
-        marker=dict(size=5, color='blue')
-    ))
+    # fig.add_trace(go.Scatter3d(
+    #     x=zeros_array,
+    #     y=zeros_array,
+    #     z=zeros_array,
+    #     mode='lines+markers',
+    #     name='Protein Trajectory',
+    #     line=dict(color='blue', width=4),
+    #     marker=dict(size=5, color='blue')
+    # ))
 
-    # Add ligand trajectory
-    fig.add_trace(go.Scatter3d(
-        x=[pos[0] for pos in ligand_coords],
-        y=[pos[1] for pos in ligand_coords],
-        z=[pos[2] for pos in ligand_coords],
-        mode='lines+markers',
-        name='Ligand Trajectory',
-        line=dict(color='red', width=4),
-        marker=dict(size=5, color='red')
-    ))
+    # # Add ligand trajectory
+    # fig.add_trace(go.Scatter3d(
+    #     x=[pos[0] for pos in ligand_coords],
+    #     y=[pos[1] for pos in ligand_coords],
+    #     z=[pos[2] for pos in ligand_coords],
+    #     mode='lines+markers',
+    #     name='Ligand Trajectory',
+    #     line=dict(color='red', width=4),
+    #     marker=dict(size=5, color='red')
+    # ))
 
-    # Plot spheres representing protein and ligand radii every 10 steps
-    for i in range(0, len(protein_coords), 10):
-        center_protein = protein_coords[i]
-        radius_protein = protein_coords[i][1]
-        center_ligand = ligand_coords[i]
-        radius_ligand = ligand_coords[i][1]
+    protein_radii = [0.1] * len(protein_coords)  # Replace with actual radii if available
+    ligand_radii = [0.05] * len(ligand_coords)    # Replace with actual radii if available
 
-        x_protein, y_protein, z_protein = plot_sphere(center_protein, radius_protein)
-        x_ligand, y_ligand, z_ligand = plot_sphere(center_ligand, radius_ligand)
 
+    # Plot spheres representing protein atoms
+    # for center_protein, radius_protein in zip(protein_coords, protein_radii):
+    for protein_atom in protein_coords:
+        # x_protein, y_protein, z_protein = plot_sphere(center_protein, radius_protein)
+        print(f"protein_atom: {protein_atom}")
+        x_protein, y_protein, z_protein = plot_sphere(protein_atom, 0.1)
         fig.add_trace(go.Mesh3d(
             x=x_protein.flatten(),
             y=y_protein.flatten(),
             z=z_protein.flatten(),
-            opacity=0.2,
-            color='blue'
+            opacity=0.5,
+            color='blue',
+            visible=False  # Initially hidden
         ))
 
-        fig.add_trace(go.Mesh3d(
-            x=x_ligand.flatten(),
-            y=y_ligand.flatten(),
-            z=z_ligand.flatten(),
-            opacity=0.2,
-            color='red'
-        ))
+    # # Plot spheres representing ligand atoms
+    # for center_ligand, radius_ligand in zip(ligand_coords, ligand_radii):
+    #     x_ligand, y_ligand, z_ligand = plot_sphere(center_ligand, radius_ligand)
+    #     fig.add_trace(go.Mesh3d(
+    #         x=x_ligand.flatten(),
+    #         y=y_ligand.flatten(),
+    #         z=z_ligand.flatten(),
+    #         opacity=0.5,
+    #         color='red',
+    #         visible=False  # Initially hidden
+    #     ))
+    print(f"ligand_positions: {ligand_positions}")
+    print(f"ligand_coords: {ligand_coords}")
 
+    for ligand_coords in ligand_positions:
+        for ligand_atom in ligand_coords:
+        # for ligand_atom in time_step:
+        #     print(f"time_step: {time_step}")
+        #     print(f"ligand_atom: {ligand_atom}")
+            print(f"ligand_atom: {ligand_atom}")
+            ligand_atom = ligand_atom.detach().cpu().numpy()
+            x_ligand, y_ligand, z_ligand = plot_sphere(ligand_atom, 0.03)
+            fig.add_trace(go.Mesh3d(
+                x=x_ligand.flatten(),
+                y=y_ligand.flatten(),
+                z=z_ligand.flatten(),
+                opacity=0.5,
+                color='red',
+                visible=False  # Initially hidden
+            ))
+
+    print(f"ligand_centers: {ligand_centers}")
     # Create frames for animation
     num_frames = min(len(protein_coords), len(ligand_coords))
     frames = [go.Frame(
         data=[
             go.Scatter3d(
-                x=[pos[0] for pos in protein_coords[:k+1]],
-                y=[pos[1] for pos in protein_coords[:k+1]],
-                z=[pos[2] for pos in protein_coords[:k+1]],
+                # x=[pos[0] for pos in protein_coords[:k+1]],
+                # y=[pos[1] for pos in protein_coords[:k+1]],
+                # z=[pos[2] for pos in protein_coords[:k+1]],
+                x=zeros_array[:k+1],
+                y=zeros_array[:k+1],
+                z=zeros_array[:k+1],
                 mode='lines+markers',
                 line=dict(color='blue', width=4),
                 marker=dict(size=5, color='blue')
             ),
             go.Scatter3d(
-                x=[pos[0] for pos in ligand_coords[:k+1]],
-                y=[pos[1] for pos in ligand_coords[:k+1]],
-                z=[pos[2] for pos in ligand_coords[:k+1]],
+                # x=[pos[0] for pos in ligand_coords[:k+1]],
+                # y=[pos[1] for pos in ligand_coords[:k+1]],
+                # z=[pos[2] for pos in ligand_coords[:k+1]],
+                x=[pos[0] for pos in ligand_centers[:k+1]],
+                y=[pos[1] for pos in ligand_centers[:k+1]],
+                z=[pos[2] for pos in ligand_centers[:k+1]],
                 mode='lines+markers',
                 line=dict(color='red', width=4),
                 marker=dict(size=5, color='red')
@@ -1395,7 +1328,7 @@ def plot_3d_trajectory(protein_positions, ligand_positions):
 
     fig.frames = frames
 
-    # Add animation controls
+    # Add animation controls and sphere visibility toggle
     fig.update_layout(
         updatemenus=[
             dict(
@@ -1419,6 +1352,55 @@ def plot_3d_trajectory(protein_positions, ligand_positions):
                             frame=dict(duration=0, redraw=True),
                             transition=dict(duration=0)
                         )]
+                    ),
+                    dict(
+                        label='Toggle Protein Spheres',
+                        method='update',
+                        args=[{'visible': [True] * len(protein_radii) + [True] * len(ligand_radii)},
+                              {'showlegend': True}]
+                    ),
+                    dict(
+                        label='Toggle Ligand Spheres',
+                        method='update',
+                        args=[{'visible': [True] * len(protein_radii) + [True] * len(ligand_radii)},
+                              {'showlegend': True}]
+                    )
+                ]
+            ),
+            dict(
+                type='dropdown',
+                x=1.15,
+                y=0.7,
+                buttons=[
+                    dict(
+                        label='Show Protein Spheres',
+                        method='update',
+                        args=[{'visible': [True] * len(protein_radii) + [False] * len(ligand_radii)}]
+                    ),
+                    dict(
+                        label='Hide Protein Spheres',
+                        method='update',
+                        args=[{'visible': ['legendonly'] * len(protein_radii) + [False] * len(ligand_radii)}]
+                    ),
+                    dict(
+                        label='Show Ligand Spheres',
+                        method='update',
+                        args=[{'visible': [False] * len(protein_radii) + [True] * len(ligand_radii)}]
+                    ),
+                    dict(
+                        label='Hide Ligand Spheres',
+                        method='update',
+                        args=[{'visible': [False] * len(protein_radii) + ['legendonly'] * len(ligand_radii)}]
+                    ),
+                    dict(
+                        label='Show All Spheres',
+                        method='update',
+                        args=[{'visible': [True] * len(protein_radii) + [True] * len(ligand_radii)}]
+                    ),
+                    dict(
+                        label='Hide All Spheres',
+                        method='update',
+                        args=[{'visible': ['legendonly'] * len(protein_radii) + ['legendonly'] * len(ligand_radii)}]
                     )
                 ]
             )

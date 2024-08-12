@@ -1278,7 +1278,27 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
     print(f"ligand_positions: {ligand_positions}")
     print(f"ligand_coords: {ligand_coords}")
 
-    for ligand_coords in ligand_positions:
+    # for ligand_coords in ligand_positions:
+    #     for ligand_atom in ligand_coords:
+    #     # for ligand_atom in time_step:
+    #     #     print(f"time_step: {time_step}")
+    #     #     print(f"ligand_atom: {ligand_atom}")
+    #         print(f"ligand_atom: {ligand_atom}")
+    #         ligand_atom = ligand_atom.detach().cpu().numpy()
+    #         x_ligand, y_ligand, z_ligand = plot_sphere(ligand_atom, 0.03)
+    #         fig.add_trace(go.Mesh3d(
+    #             x=x_ligand.flatten(),
+    #             y=y_ligand.flatten(),
+    #             z=z_ligand.flatten(),
+    #             opacity=0.5,
+    #             color='red',
+    #             visible=False  # Initially hidden
+    #         ))
+
+    time_steps = np.arange(len(ligand_positions))
+    for time_step, ligand_coords in zip(time_steps, ligand_positions):
+        print(f"Time step: {time_step}")
+        print(f"Ligand coordinates: {ligand_coords}")
         for ligand_atom in ligand_coords:
         # for ligand_atom in time_step:
         #     print(f"time_step: {time_step}")
@@ -1292,10 +1312,13 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
                 z=z_ligand.flatten(),
                 opacity=0.5,
                 color='red',
-                visible=False  # Initially hidden
+                visible=False,  # Initially hidden
+                name=f'time: {time_step}'
             ))
 
     print(f"ligand_centers: {ligand_centers}")
+    print(f"Number of time steps: {len(time_steps)}")
+    print(f"size of ligand_centers: {len(ligand_centers)}")
     # Create frames for animation
     num_frames = min(len(protein_coords), len(ligand_coords))
     frames = [go.Frame(
@@ -1309,7 +1332,8 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
                 z=zeros_array[:k+1],
                 mode='lines+markers',
                 line=dict(color='blue', width=4),
-                marker=dict(size=5, color='blue')
+                marker=dict(size=5, color='blue'),
+                name='Proteins'
             ),
             go.Scatter3d(
                 # x=[pos[0] for pos in ligand_coords[:k+1]],
@@ -1320,13 +1344,15 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
                 z=[pos[2] for pos in ligand_centers[:k+1]],
                 mode='lines+markers',
                 line=dict(color='red', width=4),
-                marker=dict(size=5, color='red')
+                marker=dict(size=5, color='red'),
+                name=f'Time {time_steps[k]:.2f}'  # Use time step as part of frame name
             )
         ],
-        name=f'Step {k}'
+        name=f'Time {time_steps[k]:.2f}'  # Use time step as part of frame name
     ) for k in range(num_frames)]
 
     fig.frames = frames
+    print(f"\nNumber of frames created: {len(fig.frames)}")
 
     # Add animation controls and sphere visibility toggle
     fig.update_layout(

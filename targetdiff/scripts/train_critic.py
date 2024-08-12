@@ -5,10 +5,11 @@
 # This is Clasifier Guidance --> requires the training of another model on noisy molecules to do classification
 
 ####################
-import torch
-
 import sys
 import os
+os.environ["CUDA_VISIBLE_DEVICES"]="3"
+import torch
+
 import pathlib
 # Add parent directory of the current script to sys.path
 current_dir = pathlib.Path(__file__).resolve().parent

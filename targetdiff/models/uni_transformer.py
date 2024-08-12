@@ -179,6 +179,13 @@ class AttentionLayerO2TwoUpdateNodeGeneral(nn.Module):
             )
 
     def forward(self, h, x, edge_attr, edge_index, mask_ligand, e_w=None, fix_x=False):
+        # print(f"forward initial h device: {h.device}")
+        # print(f"forward initial x device: {x.device}")
+        # print(f"forward initial edge_attr device: {edge_attr.device}")
+        # print(f"forward initial edge_index device: {edge_index.device}")
+        # print(f"forward initial mask_ligand device: {mask_ligand.device}")
+        # print(f"forward initial e_w device: {e_w.device if e_w is not None else None}")
+
         src, dst = edge_index
         if self.edge_feat_dim > 0:
             edge_feat = edge_attr  # shape: [#edges_in_batch, #bond_types]
@@ -187,26 +194,43 @@ class AttentionLayerO2TwoUpdateNodeGeneral(nn.Module):
 
         rel_x = x[dst] - x[src]
         dist = torch.norm(rel_x, p=2, dim=-1, keepdim=True)
+        
+        # print(f"forward after computing rel_x device: {rel_x.device}")
+        # print(f"forward after computing dist device: {dist.device}")
 
         h_in = h
         # 4 separate distance embedding for p-p, p-l, l-p, l-l
         for i in range(self.num_x2h):
             dist_feat = self.distance_expansion(dist)
+            # print(f"forward before outer_product dist_feat shape: {dist_feat.shape}")
+            # print(f"forward before outer_product dist_feat device: {dist_feat.device}")
+
+            # print(f"forward before outer_product edge_attr shape: {edge_attr.shape}")
+            # print(f"forward before outer_product edge_attr device: {edge_attr.device}")
+            
             dist_feat = outer_product(edge_attr, dist_feat)
+            # print(f"forward inside x2h_layers loop {i} dist_feat device: {dist_feat.device}")
             h_out = self.x2h_layers[i](h_in, dist_feat, edge_feat, edge_index, e_w=e_w)
             h_in = h_out
         x2h_out = h_in
+
+        # print(f"forward after x2h_layers device: {x2h_out.device}")
 
         new_h = h if self.sync_twoup else x2h_out
         for i in range(self.num_h2x):
             dist_feat = self.distance_expansion(dist)
             dist_feat = outer_product(edge_attr, dist_feat)
+            # print(f"forward inside h2x_layers loop {i} dist_feat device: {dist_feat.device}")
             delta_x = self.h2x_layers[i](new_h, rel_x, dist_feat, edge_feat, edge_index, e_w=e_w)
             if not fix_x:
+                # print(f"forward before updating x device: {x.device}")
+                # print(f"forward before updating delta_x device: {delta_x.device}")
                 x = x + delta_x * mask_ligand[:, None]  # only ligand positions will be updated
             rel_x = x[dst] - x[src]
             dist = torch.norm(rel_x, p=2, dim=-1, keepdim=True)
 
+            # print(f"forward after computing new rel_x device: {rel_x.device}")
+            # print(f"forward after computing new dist device: {dist.device}")
         return x2h_out, x
 
 
@@ -300,6 +324,11 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
 
     def forward(self, h, x, mask_ligand, batch, return_all=False, fix_x=False):
 
+        print(f"forward initial h device: {h.device}")
+        print(f"forward initial x device: {x.device}")
+        print(f"forward initial mask_ligand device: {mask_ligand.device}")
+        print(f"forward initial batch device: {batch.device}")
+
         all_x = [x]
         all_h = [h]
 
@@ -318,7 +347,18 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
                 e_w = None
 
             for l_idx, layer in enumerate(self.base_block):
+                print(f"forward before layer {l_idx} h device: {h.device}")
+                print(f"forward before layer {l_idx} x device: {x.device}")
+                print(f"forward before layer {l_idx} edge_type device: {edge_type.device}")
+                print(f"forward before layer {l_idx} edge_index device: {edge_index.device}")
+                print(f"forward before layer {l_idx} mask_ligand device: {mask_ligand.device}")
+                print(f"forward before layer {l_idx} e_w device: {e_w.device if e_w is not None else None}")
+
                 h, x = layer(h, x, edge_type, edge_index, mask_ligand, e_w=e_w, fix_x=fix_x)
+
+                print(f"forward after layer {l_idx} h device: {h.device}")
+                print(f"forward after layer {l_idx} x device: {x.device}")
+
             all_x.append(x)
             all_h.append(h)
 

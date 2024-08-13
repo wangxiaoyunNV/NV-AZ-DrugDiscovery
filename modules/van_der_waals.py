@@ -33,5 +33,5 @@ def compute_batch_clash_loss(protein_pos, pred_ligand_pos, batch_protein, batch_
         p_pos = protein_pos[batch_protein == i]
         l_pos = pred_ligand_pos[batch_ligand == i]
         loss_clash += compute_body_intersection_loss(p_pos, l_pos, sigma=sigma, surface_ct=surface_ct)
-    print(f"loss_clash: {loss_clash}")
+    # print(f"loss_clash: {loss_clash}")
     return loss_clash

@@ -90,6 +90,11 @@ class MLP(nn.Module):
 #     return out.squeeze()
 
 def outer_product(*vectors):
+
+    print("Input vectors:")
+    for vector in vectors:
+        print(vector)
+        
     if not vectors:
         raise ValueError("At least one vector is required")
 

@@ -208,6 +208,8 @@ class AttentionLayerO2TwoUpdateNodeGeneral(nn.Module):
             # print(f"forward before outer_product edge_attr shape: {edge_attr.shape}")
             # print(f"forward before outer_product edge_attr device: {edge_attr.device}")
             
+            print(f"edge_attr: {edge_attr}")
+            print(f"dist_feat: {dist_feat}")
             dist_feat = outer_product(edge_attr, dist_feat)
             # print(f"forward inside x2h_layers loop {i} dist_feat device: {dist_feat.device}")
             h_out = self.x2h_layers[i](h_in, dist_feat, edge_feat, edge_index, e_w=e_w)
@@ -299,10 +301,17 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
 
     def _connect_edge(self, x, mask_ligand, batch):
         if self.cutoff_mode == 'radius':
+            print("got to radius")
             edge_index = radius_graph(x, r=self.r, batch=batch, flow='source_to_target')
         elif self.cutoff_mode == 'knn':
+            print("got to knn")
+            print(f"x: {x}")
+            print(f"k: {self.k}")
+            print(f"batch: {batch}")
             edge_index = knn_graph(x, k=self.k, batch=batch, flow='source_to_target')
+            print("edge_index: {edge_index}")
         elif self.cutoff_mode == 'hybrid':
+            print("got to hybrid")
             edge_index = batch_hybrid_edge_connection(
                 x, k=self.k, mask_ligand=mask_ligand, batch=batch, add_p_index=True)
         else:
@@ -333,16 +342,24 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
         all_h = [h]
 
         for b_idx in range(self.num_blocks):
+            print(f"x: {x}")
+            print(f"mask_ligand: {mask_ligand}")
+            print(f"batch: {batch}")
             edge_index = self._connect_edge(x, mask_ligand, batch)
+            print(f"edge_index: {edge_index}")
             src, dst = edge_index
 
             # edge type (dim: 4)
+            print(f"edge_index: {edge_index}")
+            print(f"mask_ligand: {mask_ligand}")
             edge_type = self._build_edge_type(edge_index, mask_ligand)
+            print(f"edge_type: {edge_type}")
             if self.ew_net_type == 'global':
                 dist = torch.norm(x[dst] - x[src], p=2, dim=-1, keepdim=True)
                 dist_feat = self.distance_expansion(dist)
                 logits = self.edge_pred_layer(dist_feat)
                 e_w = torch.sigmoid(logits)
+                print(f"e_w here: {e_w}")
             else:
                 e_w = None
 
@@ -354,10 +371,21 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
                 print(f"forward before layer {l_idx} mask_ligand device: {mask_ligand.device}")
                 print(f"forward before layer {l_idx} e_w device: {e_w.device if e_w is not None else None}")
 
+
+                print(f"h: {h}")
+                print(f"x: {x}")
+                print(f"edge type: {edge_type}")
+                print(f"edge_index: {edge_index}")
+                print(f"mask_ligand: {mask_ligand}")
+                print(f"e_w: {e_w}")
+                print(f"fix_x: {fix_x}")
                 h, x = layer(h, x, edge_type, edge_index, mask_ligand, e_w=e_w, fix_x=fix_x)
 
                 print(f"forward after layer {l_idx} h device: {h.device}")
                 print(f"forward after layer {l_idx} x device: {x.device}")
+
+                print(f"out h: {h}")
+                print(f"out x: {x}")
 
             all_x.append(x)
             all_h.append(h)

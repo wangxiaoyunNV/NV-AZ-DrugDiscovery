@@ -443,7 +443,15 @@ class ScorePosNet3D(nn.Module):
         print(f"batch_all shape: {batch_all.shape}")
 
         # Refine net call
+
+        print(f"h_all: {h_all}")
+        print(f"pos_all: {pos_all}")
+        print(f"mask_ligand: {mask_ligand}")
+        print(f"batch_all: {batch_all}")
+        print(f"return_all: {return_all}")
+        print(f"fix_x: {fix_x}")
         outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x)
+        print(f"outputs: {outputs}")
         final_pos, final_h = outputs['x'], outputs['h']
         final_ligand_pos, final_ligand_h = final_pos[mask_ligand], final_h[mask_ligand]
         final_ligand_v = self.v_inference(final_ligand_h)
@@ -913,6 +921,14 @@ class ScorePosNet3D(nn.Module):
             print(f"number of iterations in time_seq: {len(time_seq)}")
             t = torch.full(size=(num_graphs,), fill_value=i, dtype=torch.long, device=protein_pos.device)
             print(f"enable critic: {torch.is_grad_enabled()}")
+
+            print(f"protein_pos: {protein_pos}")
+            print(f"protein_v: {protein_v}")
+            print(f"batch_protein: {batch_protein}")
+            print(f"init_ligand_pos: {init_ligand_pos}")
+            print(f"init_ligand_v: {init_ligand_v}")
+            print(f"batch_ligand: {batch_ligand}")
+            print(f"time_step: {t}")
             preds = self(
                 protein_pos=protein_pos,
                 protein_v=protein_v,

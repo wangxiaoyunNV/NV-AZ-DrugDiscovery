@@ -6,8 +6,8 @@
 
 ####################
 import sys
-import os
-os.environ["CUDA_VISIBLE_DEVICES"]="3"
+# import os
+# os.environ["CUDA_VISIBLE_DEVICES"]="3"
 import torch
 
 import pathlib

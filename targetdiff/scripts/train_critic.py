@@ -46,6 +46,11 @@ from utils.evaluation import atom_num
 
 from models.molopt_score_model import center_pos, extract
 
+#########################
+from torch.profiler import profile, record_function, ProfilerActivity
+#########################
+
+
 def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight, offset, pos_traj, v_traj):
     # Unpack or compute necessary arguments for forward pass
     time_step = t
@@ -542,8 +547,17 @@ if __name__ == '__main__':
         batch_ligand
     }
     '''
+
+    ###############################
+    with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
+        with record_function("guided sampling"):
+            pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
+
+    print("profiling for vanDerWaals + backward ...")
+    print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))
+###############################
     # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
+    # pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
 
     result = {
         'data': data,

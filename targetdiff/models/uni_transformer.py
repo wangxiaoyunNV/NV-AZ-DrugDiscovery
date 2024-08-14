@@ -307,7 +307,7 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
             print("got to knn")
             print(f"x: {x}")
             print(f"k: {self.k}")
-            print(f"batch: {batch}")
+            # print(f"batch: {batch}")
             edge_index = knn_graph(x, k=self.k, batch=batch, flow='source_to_target')
             print("edge_index: {edge_index}")
         elif self.cutoff_mode == 'hybrid':
@@ -342,16 +342,16 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
         all_h = [h]
 
         for b_idx in range(self.num_blocks):
-            print(f"x: {x}")
-            print(f"mask_ligand: {mask_ligand}")
-            print(f"batch: {batch}")
+            # print(f"x: {x}")
+            # print(f"mask_ligand: {mask_ligand}")
+            # print(f"batch: {batch}")
             edge_index = self._connect_edge(x, mask_ligand, batch)
-            print(f"edge_index: {edge_index}")
+            # print(f"edge_index: {edge_index}")
             src, dst = edge_index
 
             # edge type (dim: 4)
-            print(f"edge_index: {edge_index}")
-            print(f"mask_ligand: {mask_ligand}")
+            # print(f"edge_index: {edge_index}")
+            # print(f"mask_ligand: {mask_ligand}")
             edge_type = self._build_edge_type(edge_index, mask_ligand)
             print(f"edge_type: {edge_type}")
             if self.ew_net_type == 'global':
@@ -364,28 +364,28 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
                 e_w = None
 
             for l_idx, layer in enumerate(self.base_block):
-                print(f"forward before layer {l_idx} h device: {h.device}")
-                print(f"forward before layer {l_idx} x device: {x.device}")
-                print(f"forward before layer {l_idx} edge_type device: {edge_type.device}")
-                print(f"forward before layer {l_idx} edge_index device: {edge_index.device}")
-                print(f"forward before layer {l_idx} mask_ligand device: {mask_ligand.device}")
-                print(f"forward before layer {l_idx} e_w device: {e_w.device if e_w is not None else None}")
+                # print(f"forward before layer {l_idx} h device: {h.device}")
+                # print(f"forward before layer {l_idx} x device: {x.device}")
+                # print(f"forward before layer {l_idx} edge_type device: {edge_type.device}")
+                # print(f"forward before layer {l_idx} edge_index device: {edge_index.device}")
+                # print(f"forward before layer {l_idx} mask_ligand device: {mask_ligand.device}")
+                # print(f"forward before layer {l_idx} e_w device: {e_w.device if e_w is not None else None}")
 
 
-                print(f"h: {h}")
-                print(f"x: {x}")
-                print(f"edge type: {edge_type}")
-                print(f"edge_index: {edge_index}")
-                print(f"mask_ligand: {mask_ligand}")
+                # print(f"h: {h}")
+                # print(f"x: {x}")
+                # print(f"edge type: {edge_type}")
+                # print(f"edge_index: {edge_index}")
+                # print(f"mask_ligand: {mask_ligand}")
                 print(f"e_w: {e_w}")
                 print(f"fix_x: {fix_x}")
                 h, x = layer(h, x, edge_type, edge_index, mask_ligand, e_w=e_w, fix_x=fix_x)
 
-                print(f"forward after layer {l_idx} h device: {h.device}")
-                print(f"forward after layer {l_idx} x device: {x.device}")
+                # print(f"forward after layer {l_idx} h device: {h.device}")
+                # print(f"forward after layer {l_idx} x device: {x.device}")
 
-                print(f"out h: {h}")
-                print(f"out x: {x}")
+                # print(f"out h: {h}")
+                # print(f"out x: {x}")
 
             all_x.append(x)
             all_h.append(h)

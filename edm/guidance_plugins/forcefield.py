@@ -2,7 +2,7 @@ from typing import Tuple
 import numpy as np
 
 from cloud2mol import cloud2mol
-from openbabel_energy import ForceField, compute_energy
+from openbabel_energy import compute_energy
 
 
 def score(

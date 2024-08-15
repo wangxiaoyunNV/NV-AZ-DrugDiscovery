@@ -16,6 +16,38 @@ import os
 
 from torch.profiler import profile, record_function, ProfilerActivity
 
+# import subprocess as sp
+# import os
+
+# import nvidia_smi
+
+# def get_gpu_memory():
+#     nvidia_smi.nvmlInit()
+
+#     handle = nvidia_smi.nvmlDeviceGetHandleByIndex(0)
+#     # card id 0 hardcoded here, there is also a call to get all available card ids, so we could iterate
+
+#     info = nvidia_smi.nvmlDeviceGetMemoryInfo(handle)
+
+#     print("Total memory:", info.total/(2**20))
+#     print("Free memory:", info.free/(2**20))
+#     print("Used memory:", info.used/(2**20))
+
+#     nvidia_smi.nvmlShutdown()
+
+def get_gpu_memory():
+    t = torch.cuda.get_device_properties(0).total_memory
+    r = torch.cuda.memory_reserved(0)
+    a = torch.cuda.memory_allocated(0)
+    f = r-a  # free inside reserved
+
+    print(f"total: {t}")
+    print(f"reserved: {r}")
+    print(f"free outside reserved: {t-r}")
+    print(f"allocated: {a}")
+    print(f"free inside reserved: {f}")
+
+
 def get_refine_net(refine_net_type, config):
     if refine_net_type == 'uni_o2':
         refine_net = UniTransformerO2TwoUpdateGeneral(
@@ -883,6 +915,10 @@ class ScorePosNet3D(nn.Module):
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
                         init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor,
                         num_steps=None, center_pos_mode=None, pos_only=False):
+        
+        print("printing gpu memory start ... ")
+        get_gpu_memory()
+
         #############
         init_ligand_pos = torch.tensor(init_ligand_pos, device=protein_pos.device)
         init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
@@ -916,17 +952,21 @@ class ScorePosNet3D(nn.Module):
 
         pos_traj, v_traj = [], []
         v0_pred_traj, vt_pred_traj = [], []
+
         # ligand_pos, ligand_v = init_ligand_pos, init_ligand_v
         # time sequence
         # time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
         # for i in tqdm(time_seq, desc='sampling', total=len(time_seq)):
         time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
-        time_seq = time_seq[:3]
+        # time_seq = time_seq[:3]
         for i in tqdm(time_seq, desc='sampling', total=len(time_seq)):
             print(f"iteration: {i}")
             print(f"number of iterations in time_seq: {len(time_seq)}")
             t = torch.full(size=(num_graphs,), fill_value=i, dtype=torch.long, device=protein_pos.device)
             print(f"enable critic: {torch.is_grad_enabled()}")
+
+            print(f"printing gpu memory {i} ... ")
+            get_gpu_memory()
 
             # print(f"protein_pos: {protein_pos}")
             # print(f"protein_v: {protein_v}")
@@ -980,7 +1020,7 @@ class ScorePosNet3D(nn.Module):
                 v0_from_e = preds['pred_ligand_v']
             else:
                 raise ValueError
-            
+
             # pred_pos_noise = preds['pred_ligand_pos'] - init_ligand_pos
             # print(f"pred_pos_noise requires grad: {pred_pos_noise.requires_grad}")
             # pos0_from_e = self._predict_x0_from_eps(xt=init_ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand)
@@ -994,7 +1034,7 @@ class ScorePosNet3D(nn.Module):
             # no noise when t == 0
             nonzero_mask = (1 - (t == 0).float())[batch_ligand].unsqueeze(-1)
             ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
-                init_ligand_pos)
+                init_ligand_pos.detach())
             
             print(f"enable q_pos_posterior: {torch.is_grad_enabled()}")
             
@@ -1005,7 +1045,7 @@ class ScorePosNet3D(nn.Module):
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e_copy)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e)
             protein_radius = compute_radius(protein_pos)
-            ligand_radius = compute_radius(init_ligand_pos)
+            ligand_radius = compute_radius(init_ligand_pos.detach())
 
 # ###############################
 #             with profile(activities=[ProfilerActivity.CUDA], record_shapes=True) as prof:
@@ -1074,7 +1114,12 @@ class ScorePosNet3D(nn.Module):
 #             print("profiling for backprop ...")
 #             print(prof.key_averages().table(sort_by="cpu_time_total", row_limit=10))
 # ###############################
-            energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
+            # print("printing gpu memory 7 ... ")
+            # get_gpu_memory()
+            # energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
+            energy_pred.backward()
+            # print("printing gpu memory 8... ")
+            # get_gpu_memory()
 ############################
             print(f"enable energy_pred.backward: {torch.is_grad_enabled()}")
             print("Shape of energy_pred after backward():", (energy_pred.shape))
@@ -1149,13 +1194,19 @@ class ScorePosNet3D(nn.Module):
                 # print(f"init_ligand_pos.grad: {init_ligand_pos.grad}") # --> broken gradient graph because of in place operation
                 
                 # Compute the new position without performing in-place operations
-                updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad
+                print(f"init_ligand_pos.grad before reset: {init_ligand_pos.grad}") # This should now be safe
+                updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad.detach()
                 # Optionally, you might want to ensure the tensor is of the same shape or requires other adjustments
-                init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
+                # init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
+                print("zeroing grad...")
+                init_ligand_pos.grad = None
+                init_ligand_pos = updated_ligand_pos
+
+                energy_pred.zero_grad()
                 print(f"at time: {i}") 
                 print(f"guidance weight: {guidance_weight}")
                 # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
-                print(f"init_ligand_pos.grad: {init_ligand_pos.grad}") # This should now be safe
+                print(f"init_ligand_pos.grad after reset: {init_ligand_pos.grad}") # This should now be safe
             else:
                 # Handle the case where init_ligand_pos.grad is None
                 # For example, you might want to skip the update or set a default behavior
@@ -1177,6 +1228,8 @@ class ScorePosNet3D(nn.Module):
             #     init_ligand_v = ligand_v_next
 ############################
             # Save trajectories to JSON file
+            print("printing gpu memory 9... ")
+            get_gpu_memory()
             trajectory_data = {
                 'protein_centers': protein_centers,
                 'ligand_centers': ligand_centers

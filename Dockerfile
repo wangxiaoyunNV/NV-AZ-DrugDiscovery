@@ -4,7 +4,7 @@ WORKDIR /targetdiff
 
 # COPY ./local-directory /targetdiff/
 
-RUN pip install func_timeout
+RUN pip install func_timeout plotly
 
 # CMD
 

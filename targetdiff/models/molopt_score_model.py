@@ -35,18 +35,71 @@ from torch.profiler import profile, record_function, ProfilerActivity
 
 #     nvidia_smi.nvmlShutdown()
 
+# def get_gpu_memory():
+#     t = torch.cuda.get_device_properties(0).total_memory
+#     r = torch.cuda.memory_reserved(0)
+#     a = torch.cuda.memory_allocated(0)
+#     f = r-a  # free inside reserved
+
+#     print(f"total: {t}")
+#     print(f"reserved: {r}")
+#     print(f"free outside reserved: {t-r}")
+#     print(f"allocated: {a}")
+#     print(f"free inside reserved: {f}")
+
+import torch
+import matplotlib.pyplot as plt
+import time
+import os
+
+# Initialize lists to store memory values over time
+timestamps = []
+total_memory = []
+reserved_memory = []
+allocated_memory = []
+free_memory = []
+
 def get_gpu_memory():
+    # Get the current timestamp
+    current_time = time.time()
+    
+    # Get GPU memory properties
     t = torch.cuda.get_device_properties(0).total_memory
     r = torch.cuda.memory_reserved(0)
     a = torch.cuda.memory_allocated(0)
-    f = r-a  # free inside reserved
+    f = r - a  # free inside reserved
 
-    print(f"total: {t}")
-    print(f"reserved: {r}")
-    print(f"free outside reserved: {t-r}")
-    print(f"allocated: {a}")
-    print(f"free inside reserved: {f}")
-
+    # Append the current memory values and timestamp to the lists
+    timestamps.append(current_time)
+    total_memory.append(t)
+    reserved_memory.append(r)
+    allocated_memory.append(a)
+    free_memory.append(f)
+    
+    # Plot the memory usage over time
+    plt.figure(figsize=(10, 5))
+    plt.plot(timestamps, total_memory, label='Total Memory')
+    plt.plot(timestamps, reserved_memory, label='Reserved Memory')
+    plt.plot(timestamps, allocated_memory, label='Allocated Memory')
+    plt.plot(timestamps, free_memory, label='Free Inside Reserved')
+    
+    plt.xlabel('Time (s)')
+    plt.ylabel('Memory (bytes)')
+    plt.legend()
+    plt.title('GPU Memory Usage Over Time')
+    
+    # Save the plot to a file
+    plot_filename = f"gpu_memory_{int(current_time)}.png"
+    plt.savefig(plot_filename)
+    plt.close()  # Close the plot to free up memory
+    
+    # Print the current memory values
+    print(f"Plot saved as: {plot_filename}")
+    print(f"Total Memory: {t}")
+    print(f"Reserved Memory: {r}")
+    print(f"Free Outside Reserved: {t - r}")
+    print(f"Allocated Memory: {a}")
+    print(f"Free Inside Reserved: {f}")
 
 def get_refine_net(refine_net_type, config):
     if refine_net_type == 'uni_o2':
@@ -894,13 +947,13 @@ class ScorePosNet3D(nn.Module):
                 log_model_prob = self.q_v_posterior(log_ligand_v_recon, log_ligand_v, t, batch_ligand)
                 ligand_v_next = log_sample_categorical(log_model_prob)
 
-                v0_pred_traj.append(log_ligand_v_recon.clone().cpu())
-                vt_pred_traj.append(log_model_prob.clone().cpu())
+                v0_pred_traj.append(log_ligand_v_recon.cpu())
+                vt_pred_traj.append(log_model_prob.cpu())
                 ligand_v = ligand_v_next
 
             ori_ligand_pos = ligand_pos + offset[batch_ligand]
-            pos_traj.append(ori_ligand_pos.clone().cpu())
-            v_traj.append(ligand_v.clone().cpu())
+            pos_traj.append(ori_ligand_pos.cpu())
+            v_traj.append(ligand_v.cpu())
 
         ligand_pos = ligand_pos + offset[batch_ligand]
         return {
@@ -921,7 +974,7 @@ class ScorePosNet3D(nn.Module):
 
         #############
         init_ligand_pos = torch.tensor(init_ligand_pos, device=protein_pos.device)
-        init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
+        # init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
         print(f"guidance_weight: {guidance_weight}")
         #############
 
@@ -1044,8 +1097,8 @@ class ScorePosNet3D(nn.Module):
             # pos0_from_e_copy = pos0_from_e_copy.requires_grad_(True)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e_copy)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e)
-            protein_radius = compute_radius(protein_pos)
-            ligand_radius = compute_radius(init_ligand_pos.detach())
+            # protein_radius = compute_radius(protein_pos)
+            # ligand_radius = compute_radius(init_ligand_pos.detach())
 
 # ###############################
 #             with profile(activities=[ProfilerActivity.CUDA], record_shapes=True) as prof:
@@ -1202,7 +1255,7 @@ class ScorePosNet3D(nn.Module):
                 init_ligand_pos.grad = None
                 init_ligand_pos = updated_ligand_pos
 
-                energy_pred.zero_grad()
+                # energy_pred.zero_grad()
                 print(f"at time: {i}") 
                 print(f"guidance weight: {guidance_weight}")
                 # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
@@ -1212,7 +1265,7 @@ class ScorePosNet3D(nn.Module):
                 # For example, you might want to skip the update or set a default behavior
                 print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
                 # Optionally, you can set init_ligand_pos to ligand_pos_next if no gradient is available
-                init_ligand_pos = ligand_pos_next
+                init_ligand_pos = ligand_pos_next.detach()
             # init_ligand_pos = ligand_pos_next 
             # print(f"new init_ligand_pos: {init_ligand_pos}")
             ########################
@@ -1252,8 +1305,8 @@ class ScorePosNet3D(nn.Module):
 #########################            
             ori_ligand_pos = init_ligand_pos 
             # ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
-            pos_traj.append(ori_ligand_pos.clone().cpu())
-            v_traj.append(init_ligand_v.clone().cpu())
+            pos_traj.append(ori_ligand_pos.cpu())
+            v_traj.append(init_ligand_v.cpu())
 
             ##################
             # init_ligand_pos = init_ligand_pos.detach()
@@ -1335,7 +1388,7 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
 
     # Convert tensors to NumPy arrays and move to CPU if necessary
     def to_numpy_array(coords):
-        return [pos.detach().cpu().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
+        return [pos.detach().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
 
     protein_coords = to_numpy_array(protein_coords)
     ligand_coords = to_numpy_array(ligand_coords)
@@ -1431,7 +1484,7 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
         #     print(f"time_step: {time_step}")
         #     print(f"ligand_atom: {ligand_atom}")
             print(f"ligand_atom: {ligand_atom}")
-            ligand_atom = ligand_atom.detach().cpu().numpy()
+            ligand_atom = ligand_atom.detach().numpy()
             x_ligand, y_ligand, z_ligand = plot_sphere(ligand_atom, 0.03)
             fig.add_trace(go.Mesh3d(
                 x=x_ligand.flatten(),

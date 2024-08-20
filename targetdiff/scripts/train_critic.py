@@ -50,22 +50,6 @@ from models.molopt_score_model import center_pos, extract
 from torch.profiler import profile, record_function, ProfilerActivity
 #########################
 
-# import nvidia_smi
-
-# def get_gpu_memory():
-#     nvidia_smi.nvmlInit()
-
-#     handle = nvidia_smi.nvmlDeviceGetHandleByIndex(0)
-#     # card id 0 hardcoded here, there is also a call to get all available card ids, so we could iterate
-
-#     info = nvidia_smi.nvmlDeviceGetMemoryInfo(handle)
-
-#     print("Total memory:", info.total)
-#     print("Free memory:", info.free)
-#     print("Used memory:", info.used)
-
-#     nvidia_smi.nvmlShutdown()
-
 def get_gpu_memory():
     t = torch.cuda.get_device_properties(0).total_memory
     r = torch.cuda.memory_reserved(0)
@@ -493,9 +477,6 @@ if __name__ == '__main__':
     # Load configuration
     config = misc.load_config(args.config)
 
-    print("getting gpu memory from main 1")
-    get_gpu_memory()
-
     print(f"enable main: {torch.is_grad_enabled()}")
 
     # Set up logging and directories
@@ -552,9 +533,6 @@ if __name__ == '__main__':
     train_set, test_set = subsets['train'], subsets['test']
     logger.info(f'Successfully load the dataset (size: {len(test_set)})!')
 
-    print("getting gpu memory from main 2")
-    get_gpu_memory()
-
     # Load Pretrained Model
     diffusion_model = ScorePosNet3D(
         ckpt['config'].model,
@@ -564,8 +542,6 @@ if __name__ == '__main__':
     diffusion_model.load_state_dict(ckpt['model'])
     logger.info(f'Successfully load the model! {config.model.checkpoint}')
 
-    print("getting gpu memory from main 3")
-    get_gpu_memory()
 #############
     # for param in diffusion_model.parameters(): 
     #     param.requires_grad = False
@@ -586,15 +562,12 @@ if __name__ == '__main__':
     '''
 
     ###############################
-    with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
-        with record_function("guided sampling"):
-            pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
+    # with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
+    #     with record_function("guided sampling"):
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
 
-    print("getting gpu memory from main 4")
-    get_gpu_memory()
-
-    print("profiling for vanDerWaals + backward ...")
-    print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))
+    # print("profiling for vanDerWaals + backward ...")
+    # print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))
 ###############################
     # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
     # pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)

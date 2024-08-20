@@ -16,37 +16,6 @@ import os
 
 from torch.profiler import profile, record_function, ProfilerActivity
 
-# import subprocess as sp
-# import os
-
-# import nvidia_smi
-
-# def get_gpu_memory():
-#     nvidia_smi.nvmlInit()
-
-#     handle = nvidia_smi.nvmlDeviceGetHandleByIndex(0)
-#     # card id 0 hardcoded here, there is also a call to get all available card ids, so we could iterate
-
-#     info = nvidia_smi.nvmlDeviceGetMemoryInfo(handle)
-
-#     print("Total memory:", info.total/(2**20))
-#     print("Free memory:", info.free/(2**20))
-#     print("Used memory:", info.used/(2**20))
-
-#     nvidia_smi.nvmlShutdown()
-
-# def get_gpu_memory():
-#     t = torch.cuda.get_device_properties(0).total_memory
-#     r = torch.cuda.memory_reserved(0)
-#     a = torch.cuda.memory_allocated(0)
-#     f = r-a  # free inside reserved
-
-#     print(f"total: {t}")
-#     print(f"reserved: {r}")
-#     print(f"free outside reserved: {t-r}")
-#     print(f"allocated: {a}")
-#     print(f"free inside reserved: {f}")
-
 import torch
 import matplotlib.pyplot as plt
 import time
@@ -59,7 +28,7 @@ reserved_memory = []
 allocated_memory = []
 free_memory = []
 
-def get_gpu_memory():
+def update_gpu_memory():
     # Get the current timestamp
     current_time = time.time()
     
@@ -76,6 +45,7 @@ def get_gpu_memory():
     allocated_memory.append(a)
     free_memory.append(f)
     
+def plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory):
     # Plot the memory usage over time
     plt.figure(figsize=(10, 5))
     plt.plot(timestamps, total_memory, label='Total Memory')
@@ -89,17 +59,17 @@ def get_gpu_memory():
     plt.title('GPU Memory Usage Over Time')
     
     # Save the plot to a file
-    plot_filename = f"gpu_memory_{int(current_time)}.png"
+    plot_filename = f"gpu_memory.png"
     plt.savefig(plot_filename)
     plt.close()  # Close the plot to free up memory
     
     # Print the current memory values
     print(f"Plot saved as: {plot_filename}")
-    print(f"Total Memory: {t}")
-    print(f"Reserved Memory: {r}")
-    print(f"Free Outside Reserved: {t - r}")
-    print(f"Allocated Memory: {a}")
-    print(f"Free Inside Reserved: {f}")
+    print(f"Total Memory: {total_memory[-1]}")
+    print(f"Reserved Memory: {reserved_memory[-1]}")
+    print(f"Free Outside Reserved: {total_memory[-1] - reserved_memory[-1]}")
+    print(f"Allocated Memory: {allocated_memory[-1]}")
+    print(f"Free Inside Reserved: {free_memory[-1]}")
 
 def get_refine_net(refine_net_type, config):
     if refine_net_type == 'uni_o2':
@@ -968,9 +938,6 @@ class ScorePosNet3D(nn.Module):
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
                         init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor,
                         num_steps=None, center_pos_mode=None, pos_only=False):
-        
-        print("printing gpu memory start ... ")
-        get_gpu_memory()
 
         #############
         init_ligand_pos = torch.tensor(init_ligand_pos, device=protein_pos.device)
@@ -1019,7 +986,7 @@ class ScorePosNet3D(nn.Module):
             print(f"enable critic: {torch.is_grad_enabled()}")
 
             print(f"printing gpu memory {i} ... ")
-            get_gpu_memory()
+            update_gpu_memory()
 
             # print(f"protein_pos: {protein_pos}")
             # print(f"protein_v: {protein_v}")
@@ -1028,23 +995,6 @@ class ScorePosNet3D(nn.Module):
             # print(f"init_ligand_v: {init_ligand_v}")
             # print(f"batch_ligand: {batch_ligand}")
             # print(f"time_step: {t}")
-                ##########################
-            # with profile(activities=[ProfilerActivity.CUDA], record_shapes=True) as prof:
-            #     with record_function("model_inference"):
-            #         preds = self(
-            #             protein_pos=protein_pos,
-            #             protein_v=protein_v,
-            #             batch_protein=batch_protein,
-
-            #             init_ligand_pos=init_ligand_pos,
-            #             init_ligand_v=init_ligand_v,
-            #             batch_ligand=batch_ligand,
-            #             time_step=t
-            #         )
-            # print("profiling for forward method ...")
-            # print(prof.key_averages().table(sort_by="cpu_time_total", row_limit=10))
-
-    ##########################
             preds = self(
                 protein_pos=protein_pos,
                 protein_v=protein_v,
@@ -1100,33 +1050,6 @@ class ScorePosNet3D(nn.Module):
             # protein_radius = compute_radius(protein_pos)
             # ligand_radius = compute_radius(init_ligand_pos.detach())
 
-# ###############################
-#             with profile(activities=[ProfilerActivity.CUDA], record_shapes=True) as prof:
-#                 with record_function("model_inference"):
-#                     energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
-#             print("profiling for vanDerWaals ...")
-#             print(prof.key_averages().table(sort_by="cpu_time_total", row_limit=10))
-# ###############################
-# ###############################
-#             with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
-#                 with record_function("model_inference"):
-#                     preds = self(
-#                         protein_pos=protein_pos,
-#                         protein_v=protein_v,
-#                         batch_protein=batch_protein,
-
-#                         init_ligand_pos=init_ligand_pos,
-#                         init_ligand_v=init_ligand_v,
-#                         batch_ligand=batch_ligand,
-#                         time_step=t
-#                     )
-#                     energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
-#                     with record_function("backward"):
-#                         energy_pred.backward(retain_graph=True)
-
-#             print("profiling for vanDerWaals + backward ...")
-#             print(prof.key_averages().table(sort_by="self_gpu_memory_usage", row_limit=10))
-# ###############################
             # energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions) # x_0_pred is the initial predicted ligand position without injected noise 
             energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
@@ -1160,19 +1083,8 @@ class ScorePosNet3D(nn.Module):
             # print(f"grad only: {grad}")
             # energy_pred.backward()
 
-#             ###############################
-#             with profile(activities=[ProfilerActivity.CUDA], record_shapes=True) as prof:
-#                 with record_function("backward"):
-#                     energy_pred.backward(retain_graph=True)
-#             print("profiling for backprop ...")
-#             print(prof.key_averages().table(sort_by="cpu_time_total", row_limit=10))
-# ###############################
-            # print("printing gpu memory 7 ... ")
-            # get_gpu_memory()
             # energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
             energy_pred.backward()
-            # print("printing gpu memory 8... ")
-            # get_gpu_memory()
 ############################
             print(f"enable energy_pred.backward: {torch.is_grad_enabled()}")
             print("Shape of energy_pred after backward():", (energy_pred.shape))
@@ -1281,30 +1193,29 @@ class ScorePosNet3D(nn.Module):
             #     init_ligand_v = ligand_v_next
 ############################
             # Save trajectories to JSON file
-            print("printing gpu memory 9... ")
-            get_gpu_memory()
             trajectory_data = {
                 'protein_centers': protein_centers,
                 'ligand_centers': ligand_centers
             }
-
-
+            
             print("Protein Centers:")
             for i, pos in enumerate(trajectory_data['protein_centers']):
-                print(f"Step {i}: {pos}")
+                if i % 50 == 0:
+                    print(f"Step {i}: {pos}")
 
             print("\nLigand Centers:")
             for i, pos in enumerate(trajectory_data['ligand_centers']):
-                print(f"Step {i}: {pos}")
-            
+                if i % 50 == 0:
+                    print(f"Step {i}: {pos}")
+
             with open('trajectories.json', 'w') as f:
                 json.dump(trajectory_data, f)
 
             print("dump")
             # print(json.dumps(trajectory_data, indent=2))  # Use json.dumps to format the output nicely
 #########################            
-            ori_ligand_pos = init_ligand_pos 
-            # ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
+            # ori_ligand_pos = init_ligand_pos 
+            ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
             pos_traj.append(ori_ligand_pos.cpu())
             v_traj.append(init_ligand_v.cpu())
 
@@ -1314,8 +1225,9 @@ class ScorePosNet3D(nn.Module):
             # generated_molecules_x_t = {key: tensor.detach() for key, tensor in generated_molecules_x_t.items()}
             ##################
 
-        # init_ligand_pos = init_ligand_pos + offset[batch_ligand]
-        init_ligand_pos = init_ligand_pos
+        plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory)
+        init_ligand_pos = init_ligand_pos + offset[batch_ligand]
+        # init_ligand_pos = init_ligand_pos
 
         # plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
 

@@ -1,8 +1,7 @@
 import importlib
-import yaml
 import argparse
-import pickle
-import os
+import sys
+sys.path.append('..')
 
 from tqdm import tqdm
 import numpy as np
@@ -12,6 +11,7 @@ from pathlib import Path
 from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
 from guidance_plugins import forcefield
+from guidance_plugins.utils.misc import EarlyStopping
 
 ATOM_TYPE_DICT = {
       1: 1,
@@ -43,8 +43,13 @@ def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
     return repulsion_term
 
 
-def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, beta = 0):
+def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, patience = 3, start_t = 100, beta = 0):
     num_atoms = denoiser.n_classes
+    early_stopping = EarlyStopping(patience = patience)
+    guide = True
+    if beta == 0:
+        guide = False
+    
     with torch.no_grad():
         xt_pos = (
             torch.normal(
@@ -65,11 +70,11 @@ def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, beta = 
         mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool).to(device)
         mean_energy = np.inf
         energy_trajectory = []
-        for i in tqdm(range(T - 1, 0, -1)):
+        for i in tqdm(range(T, 0, -1)):
             t = torch.from_numpy(np.array([i])).to(device)
-            x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-            if t < 200:
-                if t == 100:
+            x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)   
+            if t < start_t:
+                if t == 100 and start_t>100:
                     beta *= 0.1
                 xt_cat_mapped = INV_ATOM_DICT[xt_cat.cpu().detach().numpy().astype(np.int32)]
                 energy_batch, grad_batch = forcefield.score(xt_pos, xt_cat_mapped, require_grad=True)
@@ -77,13 +82,17 @@ def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, beta = 
                 energy_trajectory.append(mean_energy)
                 if not np.isnan(mean_energy):
                     grad_batch = torch.tensor(grad_batch).to(device).float()
-                    print(energy_batch)
-                    print(f'mean energy at time {t.item()} with beta: {beta}: {mean_energy} ({len(energy_batch)})')
+                    recon_rate = len(energy_batch) / len(xt_pos)
+                    print(f'mean energy at time {t.item()} with beta: {beta}: {mean_energy}, reconstruction rate : {recon_rate}')
                     if sum(sum(xt_cat)) == 0:
                         raise ValueError(f'All atom types are zero')
+                    early_stopping(recon_rate, mean_energy)
                     eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
                     new_eps_pos = ddpm_con.update_eps_pos(eps_pos, grad_batch, t, beta)
                     x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
+                if early_stopping.stop and guide:
+                    print(f'Early Stopping at {(T-t).item()} >>>>>>>>>>')
+                    break
             x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
             xt_minus_1_pos = ddpm_con.sample_diffusion_step(
                 x0_hat_pos, xt_pos, t, mask, deterministic=True
@@ -95,10 +104,10 @@ def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, beta = 
             xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
             xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
             xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-        x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-        xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-        xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
-        xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+        # x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
+        # xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
+        # xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+        # xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
         
         return xt.cpu().detach().numpy(), energy_trajectory
 
@@ -111,9 +120,10 @@ if __name__ == "__main__":
     parser.add_argument("--n-atoms", type=int, default=None)
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--output-dir", type=str, default=None)
-    parser.add_argument("--beta", type=float, default=0)
+    parser.add_argument("--beta", type=float, default=0)    
+    parser.add_argument("--start_t", type=int, default=0)    
+    parser.add_argument("--patience", type=int, default=0)    
     
-
     args = parser.parse_args()
 
     n_mols = args.n_molecules
@@ -143,11 +153,13 @@ if __name__ == "__main__":
 
     print(f"Generating {n_mols} mols with {n_atoms} atoms")
 
-    samples, energy_trajectory = sample(model, ddpm_con, ddpm_cat, args.steps, n_mols, n_atoms, device, args.beta)
+    samples, energy_trajectory = sample(model, ddpm_con, ddpm_cat, args.steps, n_mols, n_atoms, device, args.patience, args.start_t, args.beta)
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
-    np.save(str(out_dir / f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}.npy"), samples)
-    np.save(str(out_dir / f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}_trajectory.npy"), energy_trajectory)
-    print(f'str(out_dir / f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}.npy saved')
+    out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
+    np.save(str(out_dir / f"{out_fn_prefix}.npy"), samples)
+    np.save(str(out_dir / f"{out_fn_prefix}_trajectory.npy"), energy_trajectory)
+    print(f'{str(out_dir / f"{out_fn_prefix}.npy")} is saved')
+    print(f'{str(out_dir / f"{out_fn_prefix}_trajectory.npy")} is saved')
 
     energy_batch, _ = forcefield.score(samples[..., :3], samples[..., 3,np.newaxis], require_grad=False)
     print(f'mean energy : {np.mean(energy_batch)}')

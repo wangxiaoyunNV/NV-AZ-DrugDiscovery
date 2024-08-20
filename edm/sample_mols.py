@@ -70,7 +70,7 @@ def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, patienc
         mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool).to(device)
         mean_energy = np.inf
         energy_trajectory = []
-        for i in tqdm(range(T, 0, -1)):
+        for i in tqdm(range(T-1, 0, -1)):
             t = torch.from_numpy(np.array([i])).to(device)
             x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)   
             if t < start_t:

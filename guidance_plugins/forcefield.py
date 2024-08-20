@@ -1,27 +1,15 @@
-import sys
+from typing import Tuple
+from typing import List
+
 import numpy as np
 from openbabel import openbabel as ob
 from openbabel import pybel
 
+from guidance_plugins.utils.cloud2mol import cloud2mol
 
-def sdf2pybelmols(ligand_path):
-    obconversion = ob.OBConversion()
-    obconversion.SetInFormat("sdf")
-
-    obmol = ob.OBMol()
-    mols = []
-    notatend = obconversion.ReadFile(obmol, ligand_path)
-    while notatend:
-        mol = pybel.Molecule(obmol)
-        # remove hs if needed
-        # mol.removeh()
-        mols.append(mol)
-        obmol = ob.OBMol()
-        notatend = obconversion.Read(obmol)
-    return mols
-
-
-def compute_energy(pybelmol, require_grad=True, forcefield_name="mmff94"):
+def compute_energy(
+    pybelmol: pybel.Molecule, require_grad: bool = True, forcefield_name: str = "mmff94"
+) -> Tuple[float, np.ndarray]:
     # Convert Pybel molecule to OBMol
     ob_mol = pybelmol.OBMol
 
@@ -30,7 +18,7 @@ def compute_energy(pybelmol, require_grad=True, forcefield_name="mmff94"):
 
     if not forcefield:
         raise ValueError(f"Force field {forcefield_name} not found")
-
+    
     # Assign force field parameters to the molecule
     forcefield.Setup(ob_mol)
     # Calculate the energy
@@ -55,13 +43,21 @@ def compute_energy(pybelmol, require_grad=True, forcefield_name="mmff94"):
     return energy, gradient
 
 
-if __name__ == "__main__":
-    # Example usage
-    ligand_fp = sys.argv[1]  # Path to SDF FILE
-    pybel_mols = sdf2pybelmols(ligand_fp)
-    energys = []
-    for mol in pybel_mols:
-        energy, _ = compute_energy(mol, require_grad=False)
-        if energy:
-            energys.append(energy)
-    print(f"mean energy: {sum(energys)/len(energys):.4f} kcal/mol")
+def score(
+    xt_pos: np.ndarray, xt_cat: np.ndarray, require_grad: bool = True
+) -> Tuple[List[float], np.ndarray]:
+    """
+    xt_pos : batch x num_atom x 3
+    xt_cat : batch x num_atom x 1
+    grad_batch : batch x num_atom x 3
+    """
+    energy_batch = []
+    grad_batch = np.zeros(xt_pos.shape)
+    for i, (pos, cat) in enumerate(zip(xt_pos, xt_cat)):
+        rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
+        if rdmol:
+            energy, grad = compute_energy(ob_mol, require_grad=require_grad)
+            energy_batch.append(energy)
+            if require_grad:
+                grad_batch[i, :, :] = grad
+    return energy_batch, grad_batch

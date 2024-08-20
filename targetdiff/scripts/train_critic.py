@@ -342,7 +342,7 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, device, batch_
         # assert(False)
         energy_predictor = energyPredictor(config, batch.protein_pos, batch_protein, batch_ligand, energy_drift_opt=config.sample.energy_drift) # take energy drift from config file
 
-        desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
+        # desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
 
         # Generate molecules with guided diffusion
         ''' return type is x_t with 7 values 

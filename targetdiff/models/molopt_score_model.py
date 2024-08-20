@@ -870,7 +870,7 @@ class ScorePosNet3D(nn.Module):
 
         protein_pos, init_ligand_pos, offset = center_pos(
             protein_pos, init_ligand_pos, batch_protein, batch_ligand, mode=center_pos_mode)
-        
+
         offset = offset.to(protein_pos.device)
 
         pos_traj, v_traj = [], []
@@ -890,13 +890,13 @@ class ScorePosNet3D(nn.Module):
                 batch_ligand=batch_ligand,
                 time_step=t
             )
-            for key in ['pred_ligand_pos', 'pred_ligand_v']:
-                assert preds[key].device == protein_pos.device, f"{key} is not on the correct device"
+            # for key in ['pred_ligand_pos', 'pred_ligand_v']:
+            #     assert preds[key].device == protein_pos.device, f"{key} is not on the correct device"
             # Compute posterior mean and variance
             if self.model_mean_type == 'noise':
                 pred_pos_noise = preds['pred_ligand_pos'] - ligand_pos
                 pos0_from_e = self._predict_x0_from_eps(xt=ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand) # predicts initial state x0 [jumps in 1 step to predict original training dataset sample] from noise eps, considering the current state xt, noise pred_pos_noise, time, and batch info
-                assert pos0_from_e.device == protein_pos.device, "pos0_from_e is not on the correct device"
+                # assert pos0_from_e.device == protein_pos.device, "pos0_from_e is not on the correct device"
                 v0_from_e = preds['pred_ligand_v']
             elif self.model_mean_type == 'C0':
                 pos0_from_e = preds['pred_ligand_pos']
@@ -912,6 +912,7 @@ class ScorePosNet3D(nn.Module):
             ligand_pos = ligand_pos_next
 
             if not pos_only:
+                print("got to not pos_only")
                 log_ligand_v_recon = F.log_softmax(v0_from_e, dim=-1)
                 log_ligand_v = index_to_log_onehot(ligand_v, self.num_classes)
                 log_model_prob = self.q_v_posterior(log_ligand_v_recon, log_ligand_v, t, batch_ligand)
@@ -921,11 +922,14 @@ class ScorePosNet3D(nn.Module):
                 vt_pred_traj.append(log_model_prob.cpu())
                 ligand_v = ligand_v_next
 
-            ori_ligand_pos = ligand_pos + offset[batch_ligand]
+            # ori_ligand_pos = ligand_pos + offset[batch_ligand]
+            ori_ligand_pos = ligand_pos
+
             pos_traj.append(ori_ligand_pos.cpu())
             v_traj.append(ligand_v.cpu())
 
-        ligand_pos = ligand_pos + offset[batch_ligand]
+        # ligand_pos = ligand_pos + offset[batch_ligand]
+        ligand_pos = ligand_pos
         return {
             'pos': ligand_pos,
             'v': ligand_v,
@@ -1178,6 +1182,19 @@ class ScorePosNet3D(nn.Module):
                 print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
                 # Optionally, you can set init_ligand_pos to ligand_pos_next if no gradient is available
                 init_ligand_pos = ligand_pos_next.detach()
+
+            #############################
+            if not pos_only:
+                print("got to not pos_only")
+                log_ligand_v_recon = F.log_softmax(v0_from_e, dim=-1)
+                log_ligand_v = index_to_log_onehot(init_ligand_v, self.num_classes)
+                log_model_prob = self.q_v_posterior(log_ligand_v_recon, log_ligand_v, t, batch_ligand)
+                ligand_v_next = log_sample_categorical(log_model_prob)
+
+                v0_pred_traj.append(log_ligand_v_recon.cpu())
+                vt_pred_traj.append(log_model_prob.cpu())
+                init_ligand_v = ligand_v_next
+            #############################
             # init_ligand_pos = ligand_pos_next 
             # print(f"new init_ligand_pos: {init_ligand_pos}")
             ########################
@@ -1214,8 +1231,8 @@ class ScorePosNet3D(nn.Module):
             print("dump")
             # print(json.dumps(trajectory_data, indent=2))  # Use json.dumps to format the output nicely
 #########################            
-            # ori_ligand_pos = init_ligand_pos 
-            ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
+            ori_ligand_pos = init_ligand_pos 
+            # ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
             pos_traj.append(ori_ligand_pos.cpu())
             v_traj.append(init_ligand_v.cpu())
 
@@ -1226,8 +1243,8 @@ class ScorePosNet3D(nn.Module):
             ##################
 
         plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory)
-        init_ligand_pos = init_ligand_pos + offset[batch_ligand]
-        # init_ligand_pos = init_ligand_pos
+        # init_ligand_pos = init_ligand_pos + offset[batch_ligand]
+        init_ligand_pos = init_ligand_pos
 
         # plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
 

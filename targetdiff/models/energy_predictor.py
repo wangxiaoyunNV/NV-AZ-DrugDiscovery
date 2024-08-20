@@ -22,8 +22,11 @@ import plotly.graph_objects as go
 import webbrowser
 import json
 
-class energyPredictor:
+import torch
+
+class energyPredictor(torch.nn.Module):
     def __init__(self, config, protein_pos, batch_protein, batch_ligand, energy_drift_opt):
+        super().__init__()
         self.config = config
         self.protein_pos = protein_pos
         # self.ori_x0 = ori_x0 # ori_x0 is the actual (not predicted) original ligand position prior to any noise, it is used to calc clash loss as a baseline for comparing how the current ligand position deviates or clashes with the protein pocket

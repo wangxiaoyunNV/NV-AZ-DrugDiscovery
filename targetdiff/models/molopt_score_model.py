@@ -14,6 +14,63 @@ import plotly.graph_objects as go
 import webbrowser
 import os
 
+from torch.profiler import profile, record_function, ProfilerActivity
+
+import torch
+import matplotlib.pyplot as plt
+import time
+import os
+
+# Initialize lists to store memory values over time
+timestamps = []
+total_memory = []
+reserved_memory = []
+allocated_memory = []
+free_memory = []
+
+def update_gpu_memory():
+    # Get the current timestamp
+    current_time = time.time()
+    
+    # Get GPU memory properties
+    t = torch.cuda.get_device_properties(0).total_memory
+    r = torch.cuda.memory_reserved(0)
+    a = torch.cuda.memory_allocated(0)
+    f = r - a  # free inside reserved
+
+    # Append the current memory values and timestamp to the lists
+    timestamps.append(current_time)
+    total_memory.append(t)
+    reserved_memory.append(r)
+    allocated_memory.append(a)
+    free_memory.append(f)
+    
+def plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory):
+    # Plot the memory usage over time
+    plt.figure(figsize=(10, 5))
+    plt.plot(timestamps, total_memory, label='Total Memory')
+    plt.plot(timestamps, reserved_memory, label='Reserved Memory')
+    plt.plot(timestamps, allocated_memory, label='Allocated Memory')
+    plt.plot(timestamps, free_memory, label='Free Inside Reserved')
+    
+    plt.xlabel('Time (s)')
+    plt.ylabel('Memory (bytes)')
+    plt.legend()
+    plt.title('GPU Memory Usage Over Time')
+    
+    # Save the plot to a file
+    plot_filename = f"gpu_memory.png"
+    plt.savefig(plot_filename)
+    plt.close()  # Close the plot to free up memory
+    
+    # Print the current memory values
+    print(f"Plot saved as: {plot_filename}")
+    print(f"Total Memory: {total_memory[-1]}")
+    print(f"Reserved Memory: {reserved_memory[-1]}")
+    print(f"Free Outside Reserved: {total_memory[-1] - reserved_memory[-1]}")
+    print(f"Allocated Memory: {allocated_memory[-1]}")
+    print(f"Free Inside Reserved: {free_memory[-1]}")
+
 def get_refine_net(refine_net_type, config):
     if refine_net_type == 'uni_o2':
         refine_net = UniTransformerO2TwoUpdateGeneral(
@@ -446,8 +503,8 @@ class ScorePosNet3D(nn.Module):
 
         print(f"h_all: {h_all}")
         print(f"pos_all: {pos_all}")
-        print(f"mask_ligand: {mask_ligand}")
-        print(f"batch_all: {batch_all}")
+        # print(f"mask_ligand: {mask_ligand}")
+        # print(f"batch_all: {batch_all}")
         print(f"return_all: {return_all}")
         print(f"fix_x: {fix_x}")
         outputs = self.refine_net(h_all, pos_all, mask_ligand, batch_all, return_all=return_all, fix_x=fix_x)
@@ -860,13 +917,13 @@ class ScorePosNet3D(nn.Module):
                 log_model_prob = self.q_v_posterior(log_ligand_v_recon, log_ligand_v, t, batch_ligand)
                 ligand_v_next = log_sample_categorical(log_model_prob)
 
-                v0_pred_traj.append(log_ligand_v_recon.clone().cpu())
-                vt_pred_traj.append(log_model_prob.clone().cpu())
+                v0_pred_traj.append(log_ligand_v_recon.cpu())
+                vt_pred_traj.append(log_model_prob.cpu())
                 ligand_v = ligand_v_next
 
             ori_ligand_pos = ligand_pos + offset[batch_ligand]
-            pos_traj.append(ori_ligand_pos.clone().cpu())
-            v_traj.append(ligand_v.clone().cpu())
+            pos_traj.append(ori_ligand_pos.cpu())
+            v_traj.append(ligand_v.cpu())
 
         ligand_pos = ligand_pos + offset[batch_ligand]
         return {
@@ -881,9 +938,10 @@ class ScorePosNet3D(nn.Module):
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
                         init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor,
                         num_steps=None, center_pos_mode=None, pos_only=False):
+
         #############
         init_ligand_pos = torch.tensor(init_ligand_pos, device=protein_pos.device)
-        init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
+        # init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
         print(f"guidance_weight: {guidance_weight}")
         #############
 
@@ -914,21 +972,29 @@ class ScorePosNet3D(nn.Module):
 
         pos_traj, v_traj = [], []
         v0_pred_traj, vt_pred_traj = [], []
+
         # ligand_pos, ligand_v = init_ligand_pos, init_ligand_v
         # time sequence
+        # time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
+        # for i in tqdm(time_seq, desc='sampling', total=len(time_seq)):
         time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
+        # time_seq = time_seq[:3]
         for i in tqdm(time_seq, desc='sampling', total=len(time_seq)):
+            print(f"iteration: {i}")
             print(f"number of iterations in time_seq: {len(time_seq)}")
             t = torch.full(size=(num_graphs,), fill_value=i, dtype=torch.long, device=protein_pos.device)
             print(f"enable critic: {torch.is_grad_enabled()}")
 
-            print(f"protein_pos: {protein_pos}")
-            print(f"protein_v: {protein_v}")
-            print(f"batch_protein: {batch_protein}")
-            print(f"init_ligand_pos: {init_ligand_pos}")
-            print(f"init_ligand_v: {init_ligand_v}")
-            print(f"batch_ligand: {batch_ligand}")
-            print(f"time_step: {t}")
+            print(f"printing gpu memory {i} ... ")
+            update_gpu_memory()
+
+            # print(f"protein_pos: {protein_pos}")
+            # print(f"protein_v: {protein_v}")
+            # print(f"batch_protein: {batch_protein}")
+            # print(f"init_ligand_pos: {init_ligand_pos}")
+            # print(f"init_ligand_v: {init_ligand_v}")
+            # print(f"batch_ligand: {batch_ligand}")
+            # print(f"time_step: {t}")
             preds = self(
                 protein_pos=protein_pos,
                 protein_v=protein_v,
@@ -957,7 +1023,7 @@ class ScorePosNet3D(nn.Module):
                 v0_from_e = preds['pred_ligand_v']
             else:
                 raise ValueError
-            
+
             # pred_pos_noise = preds['pred_ligand_pos'] - init_ligand_pos
             # print(f"pred_pos_noise requires grad: {pred_pos_noise.requires_grad}")
             # pos0_from_e = self._predict_x0_from_eps(xt=init_ligand_pos, eps=pred_pos_noise, t=t, batch=batch_ligand)
@@ -966,13 +1032,12 @@ class ScorePosNet3D(nn.Module):
 
             # pos0_from_e.sum().backward()
             # print(f"sample init_ligand_pos.grad: {init_ligand_pos.grad}")
-
             pos_model_mean = self.q_pos_posterior(x0=pos0_from_e, xt=init_ligand_pos, t=t, batch=batch_ligand)
             pos_log_variance = extract(self.posterior_logvar, t, batch_ligand)
             # no noise when t == 0
             nonzero_mask = (1 - (t == 0).float())[batch_ligand].unsqueeze(-1)
             ligand_pos_next = pos_model_mean + nonzero_mask * (0.5 * pos_log_variance).exp() * torch.randn_like(
-                init_ligand_pos)
+                init_ligand_pos.detach())
             
             print(f"enable q_pos_posterior: {torch.is_grad_enabled()}")
             
@@ -982,8 +1047,9 @@ class ScorePosNet3D(nn.Module):
             # pos0_from_e_copy = pos0_from_e_copy.requires_grad_(True)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e_copy)
             # energy_pred = energy_predictor.vanDerWaals(pos0_from_e)
-            protein_radius = compute_radius(protein_pos)
-            ligand_radius = compute_radius(init_ligand_pos)
+            # protein_radius = compute_radius(protein_pos)
+            # ligand_radius = compute_radius(init_ligand_pos.detach())
+
             # energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions) # x_0_pred is the initial predicted ligand position without injected noise 
             energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
@@ -1001,12 +1067,12 @@ class ScorePosNet3D(nn.Module):
             # for key, tensor in x_t.items():
             #     print(f"Shape of x_t[{key}]:", tensor.shape)
 
-            print(f"before backward_pass protein_pos: {protein_pos.requires_grad}")
-            print(f"before backward_pass protein_v: {protein_v.requires_grad}")
-            print(f"before backward_pass batch_protein: {batch_protein.requires_grad}")
-            print(f"before backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
-            print(f"before backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
-            print(f"before backward_pass batch_ligand: {batch_ligand.requires_grad}")
+            # print(f"before backward_pass protein_pos: {protein_pos.requires_grad}")
+            # print(f"before backward_pass protein_v: {protein_v.requires_grad}")
+            # print(f"before backward_pass batch_protein: {batch_protein.requires_grad}")
+            # print(f"before backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
+            # print(f"before backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
+            # print(f"before backward_pass batch_ligand: {batch_ligand.requires_grad}")
 
 ############################
             # # Retain gradients for intermediate tensors if needed
@@ -1016,7 +1082,9 @@ class ScorePosNet3D(nn.Module):
             # grad = torch.autograd.grad(outputs=energy_pred, inputs=init_ligand_pos, retain_graph=True)[0]
             # print(f"grad only: {grad}")
             # energy_pred.backward()
-            energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
+
+            # energy_pred.backward(retain_graph=True) # add retain_graph=True in an attempt to avoid RuntimeError: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed) but runs into memory issues 
+            energy_pred.backward()
 ############################
             print(f"enable energy_pred.backward: {torch.is_grad_enabled()}")
             print("Shape of energy_pred after backward():", (energy_pred.shape))
@@ -1028,20 +1096,20 @@ class ScorePosNet3D(nn.Module):
 
             # print(f"init_ligand_pos grad: {init_ligand_pos.grad}")
 
-            print(f"after backward_pass protein_pos: {protein_pos.requires_grad}")
-            print(f"after backward_pass protein_v: {protein_v.requires_grad}")
-            print(f"after backward_pass batch_protein: {batch_protein.requires_grad}")
-            print(f"after backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
-            print(f"after backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
-            print(f"after backward_pass batch_ligand: {batch_ligand.requires_grad}")
+            # print(f"after backward_pass protein_pos: {protein_pos.requires_grad}")
+            # print(f"after backward_pass protein_v: {protein_v.requires_grad}")
+            # print(f"after backward_pass batch_protein: {batch_protein.requires_grad}")
+            # print(f"after backward_pass init_ligand_pos: {init_ligand_pos.requires_grad}")
+            # print(f"after backward_pass init_ligand_v: {init_ligand_v.requires_grad}")
+            # print(f"after backward_pass batch_ligand: {batch_ligand.requires_grad}")
 
-            print(f"protein_pos.grad: {protein_pos.grad}")
-            print(f"protein_v.grad: {protein_v.grad}")
-            print(f"batch_protein.grad: {batch_protein.grad}")
-            print(f"init_ligand_pos.grad: {init_ligand_pos.grad}")
-            print(f"ligand_pos_next.grad: {ligand_pos_next.grad}")
-            print(f"init_ligand_v.grad: {init_ligand_v.grad}")
-            print(f"batch_ligand.grad: {batch_ligand.grad}")
+            # print(f"protein_pos.grad: {protein_pos.grad}")
+            # print(f"protein_v.grad: {protein_v.grad}")
+            # print(f"batch_protein.grad: {batch_protein.grad}")
+            # print(f"init_ligand_pos.grad: {init_ligand_pos.grad}")
+            # print(f"ligand_pos_next.grad: {ligand_pos_next.grad}")
+            # print(f"init_ligand_v.grad: {init_ligand_v.grad}")
+            # print(f"batch_ligand.grad: {batch_ligand.grad}")
             x_t = {
                 'protein_pos': protein_pos,
                 'protein_v': protein_v,
@@ -1056,18 +1124,18 @@ class ScorePosNet3D(nn.Module):
             print("\nGradients of tensors in x_t after backward pass:")
 
 ########################
-            for key, tensor in x_t.items():
-                if torch.isnan(tensor).any():
-                    print(f"x_t (Tensor):")
-                    print(f"  Contains NaN values.")
-                    # Optionally, print the tensor values and their NaN status
-                    for i in range(tensor.numel()):
-                        value = tensor.flatten()[i]
-                        is_nan = torch.isnan(value).item()
-                        print(f"  Element {i}: {value.item()} (NaN: {is_nan})")
-                else:
-                    print(f"energy_grads (Tensor):")
-                    print(f"  Does not contain NaN values.")
+            # for key, tensor in x_t.items():
+            #     if torch.isnan(tensor).any():
+            #         print(f"x_t (Tensor):")
+            #         print(f"  Contains NaN values.")
+            #         # Optionally, print the tensor values and their NaN status
+            #         for i in range(tensor.numel()):
+            #             value = tensor.flatten()[i]
+            #             is_nan = torch.isnan(value).item()
+            #             print(f"  Element {i}: {value.item()} (NaN: {is_nan})")
+            #     else:
+            #         print(f"energy_grads (Tensor):")
+            #         print(f"  Does not contain NaN values.")
 
 #########################
 
@@ -1091,19 +1159,25 @@ class ScorePosNet3D(nn.Module):
                 # print(f"init_ligand_pos.grad: {init_ligand_pos.grad}") # --> broken gradient graph because of in place operation
                 
                 # Compute the new position without performing in-place operations
-                updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad
+                print(f"init_ligand_pos.grad before reset: {init_ligand_pos.grad}") # This should now be safe
+                updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad.detach()
                 # Optionally, you might want to ensure the tensor is of the same shape or requires other adjustments
-                init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
+                # init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
+                print("zeroing grad...")
+                init_ligand_pos.grad = None
+                init_ligand_pos = updated_ligand_pos
+
+                # energy_pred.zero_grad()
                 print(f"at time: {i}") 
                 print(f"guidance weight: {guidance_weight}")
                 # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
-                print(f"init_ligand_pos.grad: {init_ligand_pos.grad}") # This should now be safe
+                print(f"init_ligand_pos.grad after reset: {init_ligand_pos.grad}") # This should now be safe
             else:
                 # Handle the case where init_ligand_pos.grad is None
                 # For example, you might want to skip the update or set a default behavior
                 print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
                 # Optionally, you can set init_ligand_pos to ligand_pos_next if no gradient is available
-                init_ligand_pos = ligand_pos_next
+                init_ligand_pos = ligand_pos_next.detach()
             # init_ligand_pos = ligand_pos_next 
             # print(f"new init_ligand_pos: {init_ligand_pos}")
             ########################
@@ -1123,26 +1197,27 @@ class ScorePosNet3D(nn.Module):
                 'protein_centers': protein_centers,
                 'ligand_centers': ligand_centers
             }
-
-
+            
             print("Protein Centers:")
             for i, pos in enumerate(trajectory_data['protein_centers']):
-                print(f"Step {i}: {pos}")
+                if i % 50 == 0:
+                    print(f"Step {i}: {pos}")
 
             print("\nLigand Centers:")
             for i, pos in enumerate(trajectory_data['ligand_centers']):
-                print(f"Step {i}: {pos}")
-            
+                if i % 50 == 0:
+                    print(f"Step {i}: {pos}")
+
             with open('trajectories.json', 'w') as f:
                 json.dump(trajectory_data, f)
 
             print("dump")
             # print(json.dumps(trajectory_data, indent=2))  # Use json.dumps to format the output nicely
 #########################            
-            ori_ligand_pos = init_ligand_pos 
-            # ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
-            pos_traj.append(ori_ligand_pos.clone().cpu())
-            v_traj.append(init_ligand_v.clone().cpu())
+            # ori_ligand_pos = init_ligand_pos 
+            ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
+            pos_traj.append(ori_ligand_pos.cpu())
+            v_traj.append(init_ligand_v.cpu())
 
             ##################
             # init_ligand_pos = init_ligand_pos.detach()
@@ -1150,10 +1225,11 @@ class ScorePosNet3D(nn.Module):
             # generated_molecules_x_t = {key: tensor.detach() for key, tensor in generated_molecules_x_t.items()}
             ##################
 
-        # init_ligand_pos = init_ligand_pos + offset[batch_ligand]
-        init_ligand_pos = init_ligand_pos
+        plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory)
+        init_ligand_pos = init_ligand_pos + offset[batch_ligand]
+        # init_ligand_pos = init_ligand_pos
 
-        plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
+        # plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
 
         return {
             'pos': init_ligand_pos,
@@ -1224,7 +1300,7 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
 
     # Convert tensors to NumPy arrays and move to CPU if necessary
     def to_numpy_array(coords):
-        return [pos.detach().cpu().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
+        return [pos.detach().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
 
     protein_coords = to_numpy_array(protein_coords)
     ligand_coords = to_numpy_array(ligand_coords)
@@ -1320,7 +1396,7 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
         #     print(f"time_step: {time_step}")
         #     print(f"ligand_atom: {ligand_atom}")
             print(f"ligand_atom: {ligand_atom}")
-            ligand_atom = ligand_atom.detach().cpu().numpy()
+            ligand_atom = ligand_atom.detach().numpy()
             x_ligand, y_ligand, z_ligand = plot_sphere(ligand_atom, 0.03)
             fig.add_trace(go.Mesh3d(
                 x=x_ligand.flatten(),

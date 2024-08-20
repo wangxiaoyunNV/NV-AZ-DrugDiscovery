@@ -46,6 +46,22 @@ from utils.evaluation import atom_num
 
 from models.molopt_score_model import center_pos, extract
 
+#########################
+from torch.profiler import profile, record_function, ProfilerActivity
+#########################
+
+def get_gpu_memory():
+    t = torch.cuda.get_device_properties(0).total_memory
+    r = torch.cuda.memory_reserved(0)
+    a = torch.cuda.memory_allocated(0)
+    f = r-a  # free inside reserved
+
+    print(f"total: {t}")
+    print(f"reserved: {r}")
+    print(f"free outside reserved: {t-r}")
+    print(f"allocated: {a}")
+    print(f"free inside reserved: {f}")
+
 def guided_diffusion_step(diffusion_model, energy_predictor, x_t, t, desired_energy, guidance_weight, offset, pos_traj, v_traj):
     # Unpack or compute necessary arguments for forward pass
     time_step = t
@@ -322,6 +338,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, device, batch_
             'batch_ligand': batch_ligand,
         }
 
+        print(f"batch_protein tensor: {batch_protein}", flush=True)
+        # assert(False)
         energy_predictor = energyPredictor(config, batch.protein_pos, batch_protein, batch_ligand, energy_drift_opt=config.sample.energy_drift) # take energy drift from config file
 
         desired_energy = torch.tensor([0] * args.batch_size).to(args.device) # this is an arbitrarily low energy --> all desired energies are 0
@@ -542,8 +560,17 @@ if __name__ == '__main__':
         batch_ligand
     }
     '''
-    # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+
+    ###############################
+    # with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
+    #     with record_function("guided sampling"):
     pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
+
+    # print("profiling for vanDerWaals + backward ...")
+    # print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))
+###############################
+    # generated_molecules_x_t, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size) # call func
+    # pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
 
     result = {
         'data': data,

@@ -325,12 +325,6 @@ class UniTransformerO2TwoUpdateGeneral(nn.Module):
         return edge_type
 
     def forward(self, h, x, mask_ligand, batch, return_all=False, fix_x=False):
-
-        print(f"forward initial h device: {h.device}")
-        print(f"forward initial x device: {x.device}")
-        print(f"forward initial mask_ligand device: {mask_ligand.device}")
-        print(f"forward initial batch device: {batch.device}")
-
         all_x = [x]
         all_h = [h]
 

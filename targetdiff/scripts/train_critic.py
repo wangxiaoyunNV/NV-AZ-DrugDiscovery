@@ -283,7 +283,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     }
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
-def obtain_x_t_values(config, diffusion_model, data, num_samples, device, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
+def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
     all_pred_pos, all_pred_v = [], []
     all_pred_pos_traj, all_pred_v_traj = [], []
     # all_pred_v0_traj, all_pred_vt_traj = [], []
@@ -373,11 +373,12 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, device, batch_
             init_ligand_pos=init_ligand_pos, 
             init_ligand_v=init_ligand_v, 
             batch_ligand=batch_ligand, 
-            guidance_weight=args.guidance_weight, 
+            guidance_weight=guidance_weight, 
             energy_predictor=energy_predictor,
             num_steps=config.sample.num_steps, 
             center_pos_mode=config.sample.center_pos_mode, 
-            pos_only=pos_only
+            pos_only=pos_only,
+            activate_energy_time=activate_energy_time
         )
 
 # to run targetdiff's sampling process --> this one works
@@ -460,6 +461,7 @@ if __name__ == '__main__':
     # parser.add_argument('--timesteps', type=int, default=1000, help='Number of diffusion timesteps')
     parser.add_argument('--timesteps', type=int, default=100, help='Number of diffusion timesteps')
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
+    parser.add_argument('--activate_energy_time', type=int, default=100, help='Time when grad on energy starts to be used to update ligand pos')
 
     # for energy heuristic
     parser.add_argument('--ori_data_path', type=str, default='./data/test_set')
@@ -564,7 +566,7 @@ if __name__ == '__main__':
     ###############################
     # with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
     #     with record_function("guided sampling"):
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time)
 
     # print("profiling for vanDerWaals + backward ...")
     # print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))
@@ -590,126 +592,103 @@ if __name__ == '__main__':
 ###########################################################################################
 
 
+def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_energy_time):
+    # Load configuration
+    config = misc.load_config('configs/sampling.yml')
 
+    print(f"enable main: {torch.is_grad_enabled()}")
 
+    # Set up logging and directories
+    log_dir = './logs_diffusion'
+    ckpt_dir = os.path.join(log_dir, 'checkpoints')
+    os.makedirs(ckpt_dir, exist_ok=True)
+    vis_dir = os.path.join(log_dir, 'vis')
+    os.makedirs(vis_dir, exist_ok=True)
+    writer = torch.utils.tensorboard.SummaryWriter(log_dir)
 
-####### energy function #######
+    # Transforms
+    protein_featurizer = trans.FeaturizeProteinAtom()
+    ligand_featurizer = trans.FeaturizeLigandAtom(config.data.transform.ligand_atom_mode)
+    transform_list = [
+        protein_featurizer,
+        ligand_featurizer,
+        trans.FeaturizeLigandBond(),
+    ]
+    if config.data.transform.random_rot:
+        transform_list.append(trans.RandomRotation())
+    transform = Compose(transform_list)
 
-# def update_qt(self, data):
-#     # input  many s <bz, S>  anction <bz, M, A>,
-#     s = data['s'] # condition (e.g. protein pocket amino acid sequence)
-#     a = data['a'] # real actions taken in RL
-#     fake_a = data['fake_a'] # fake or sampled actions in RL
-#     ########## q0 same as q_psi in paper #########
-#     ########## qt is the f_phi in paper #########
-#     energy = self.q0_target(fake_a, torch.stack([s]*fake_a.shape[1], axis=1)).detach().squeeze() ##### replace this line with heuristic (e.g. Van Der Waals) to select most relevant molecules in binding pocket
-    
-#     self.all_mean = torch.mean(energy, dim=-1).detach().cpu().squeeze().numpy() # mean of energy values
-#     self.all_std = torch.std(energy, dim=-1).detach().cpu().squeeze().numpy() # std of energy values
+###########################################################################################
+    ### Inspired by sample_diffusion.py's sample_diffusion_ligand() function to obtain args for diffusion_model() forward pass ###
 
-#     # if self.args.method == "mse":
-#     #     random_t = torch.rand(a.shape[0], device=s.device) * (1. - 1e-3) + 1e-3
-#     #     z = torch.randn_like(a)
-#     #     alpha_t, std = schedule.marginal_prob_std(random_t)
-#     #     perturbed_a = a * alpha_t[..., None] + z * std[..., None]
+    # since we're using guidance, just load pre-trained model --> sampling only, not training
 
-#     #     # calculate sample based baselines
-#     #     # sample_based_baseline = torch.max(energy, dim=-1, keepdim=True)[0]  #<bz , 1>
-#     #     sample_based_baseline = 0.0
-#     #     self.debug_used = (self.q0_target(a, s).detach() * self.alpha - sample_based_baseline * self.alpha).detach().cpu().squeeze().numpy()
-#     #     loss = torch.mean((self.qt(perturbed_a, random_t, s) - self.q0_target(a, s).detach() * self.alpha + sample_based_baseline * self.alpha)**2)
-#     # elif self.args.method == "emse":
-#     #     random_t = torch.rand(a.shape[0], device=s.device) * (1. - 1e-3) + 1e-3
-#     #     z = torch.randn_like(a)
-#     #     alpha_t, std = schedule.marginal_prob_std(random_t)
-#     #     perturbed_a = a * alpha_t[..., None] + z * std[..., None]
+    logger = misc.get_logger('sampling')
 
-#     #     # calculate sample based baselines
-#     #     # sample_based_baseline = (torch.logsumexp(energy*self.alpha, dim=-1, keepdim=True)- np.log(energy.shape[1])) /self.alpha   #<bz , 1>
-#     #     sample_based_baseline = torch.max(energy, dim=-1, keepdim=True)[0]  #<bz , 1>
-#     #     self.debug_used = (self.q0_target(a, s).detach() * self.alpha - sample_based_baseline * self.alpha).detach().cpu().squeeze().numpy()
-#     #     def unlinear_func(value, alpha, clip=False):
-#     #         if clip:
-#     #             return torch.exp(torch.clamp(value*alpha, -100, 4.5))
-#     #         else:
-#     #             return torch.exp(value*alpha)
-#     #     loss = torch.mean((unlinear_func(self.qt(perturbed_a, random_t, s), 1.0, clip=True) - unlinear_func(self.q0_target(a, s).detach() - sample_based_baseline, self.alpha, clip=True))**2)
-#     # elif self.args.method == "CEP"
-#     if self.args.method == "CEP":
-#         # fake_a = a^(j) in Eq. 19 of paper, alpha_t, std = , x0_data_energy = , xt_model_energy = , self.qt = 
-#         # CEP guidance method, as proposed in the paper
-#         # Process: 
-#         # 1) computes the energy
-#         # 2) perturbs the fake actions
-#         # 3) calculates the model's energy for perturbed actions
-#         # 4) computes the loss using softmax and log-softmax functions. 
-#         # Finally, it performs a gradient descent step to update the model parameters and returns the computed loss.
-#         logsoftmax = nn.LogSoftmax(dim=1)
-#         softmax = nn.Softmax(dim=1)
-        
-#         x0_data_energy = energy * self.alpha # scale energy by factor alpha, where alpha = schedule of diffusion model/injected noise schedule (from equation 42 in CEP)
-#         # random_t = torch.rand((fake_a.shape[0], fake_a.shape[1]), device=s.device) * (1. - 1e-3) + 1e-3
-#         random_t = torch.rand((fake_a.shape[0], ), device=s.device) * (1. - 1e-3) + 1e-3
-#         random_t = torch.stack([random_t] * fake_a.shape[1], dim=1)
-#         z = torch.randn_like(fake_a) # random noise from normal distribution for diffusion process
-#         alpha_t, std = schedule.marginal_prob_std(random_t)
-#         perturbed_fake_a = fake_a * alpha_t[..., None] + z * std[..., None] # sample with injected noise
-#         xt_model_energy = self.qt(perturbed_fake_a, random_t, torch.stack([s]*fake_a.shape[1] ,axis=1)).squeeze() # energy computed by the model for the perturbed fake actions, given the stacked states
-#         # Guidance in Loss Calculation: In the loss calculation, p_label (soft targets) guides the model to adjust its parameters so that the predicted energy values (xt_model_energy) align with the expected distribution of optimal actions. 
-#         # The logsoftmax of the predicted energies ensures that the model is encouraged to increase the probability of actions that have higher expected returns, according to the soft targets.
-#         p_label = softmax(x0_data_energy)
-#         self.debug_used = torch.flatten(p_label).detach().cpu().numpy()
-#         loss = -torch.mean(torch.sum(p_label * logsoftmax(xt_model_energy), axis=-1))  #  <bz,M>
-#     else:
-#         raise NotImplementedError
+    # Load config
+    logger.info(config)
+    misc.seed_all(config.sample.seed)
 
-# # update_qt is a Neural Network which is trained to learn f_phi
-#     self.qt_optimizer.zero_grad(set_to_none=True)
-#     loss.backward()
-#     self.qt_optimizer.step()
+    # Load checkpoint
+    ckpt = torch.load(config.model.checkpoint, map_location=device)
+    logger.info(f"Training Config: {ckpt['config']}")
 
-#     return loss.detach().cpu().numpy()
+    # Transforms
+    protein_featurizer = trans.FeaturizeProteinAtom()
+    ligand_atom_mode = ckpt['config'].data.transform.ligand_atom_mode
+    ligand_featurizer = trans.FeaturizeLigandAtom(ligand_atom_mode)
+    transform = Compose([
+        protein_featurizer,
+        ligand_featurizer,
+        trans.FeaturizeLigandBond(),
+    ])
 
+    # Load dataset
+    dataset, subsets = get_dataset(
+        config=ckpt['config'].data,
+        transform=transform
+    )
+    train_set, test_set = subsets['train'], subsets['test']
+    logger.info(f'Successfully load the dataset (size: {len(test_set)})!')
 
-# def train_critic(args, score_model, data_loader, start_epoch=0):
-#     def datas_():
-#         while True:
-#             yield from data_loader
-#     datas = datas_()
-#     n_epochs = 100
-#     tqdm_epoch = tqdm.trange(start_epoch, n_epochs)
-#     evaluation_inerval = 4
-#     save_interval = 20
+    # Load Pretrained Model
+    diffusion_model = ScorePosNet3D(
+        ckpt['config'].model,
+        protein_atom_feature_dim=protein_featurizer.feature_dim,
+        ligand_atom_feature_dim=ligand_featurizer.feature_dim
+    ).to(device)
+    diffusion_model.load_state_dict(ckpt['model'])
+    logger.info(f'Successfully load the model! {config.model.checkpoint}')
 
-#     for epoch in tqdm_epoch:
-#         avg_loss = 0.
-#         num_items = 0
-#         for _ in range(10000):
-#             data = next(datas)
-#             data = {k: d.to(args.device) for k, d in data.items()}
-#             if (epoch < 50):
-#                 score_model.q[0].update_q0(data) # first 50 epochs for RL only, using update_q0 which is training q_psi
-#             loss2 = score_model.q[0].update_qt(data) # start using update_qt which is training f_phi
-#             avg_loss += loss2 # TAKE THIS AVERAGE ENERGY LOSS HERE AND APPEND IT TO THE END OF TARGETDIFF COST FUNCTION
-#             num_items += 1
-#         tqdm_epoch.set_description('Average Loss: {:5f}'.format(avg_loss / num_items))
-#         if (epoch % evaluation_inerval == (evaluation_inerval -1)) or epoch==0: # periodically evaluate the model
-#             for guidance_scale in args.s: # s = guidance scale, beta also adjusts guidance. Both have to be used together for image synthesis and RL. Only changing beta is sufficient for 2D experiments
-#                 score_model.q[0].guidance_scale = guidance_scale # guidance scale is the weight of guidance similar to temperature (look at Part G of CEP's SI)
+    # data = test_set[args.data_id]
+    data = test_set[1]
 
-#                 envs = args.eval_func(score_model.select_actions) # evaluate model's actions in mujoco RL environment
-#                 mean = np.mean([envs[i].buffer_return for i in range(args.seed_per_evaluation)])
-#                 std = np.std([envs[i].buffer_return for i in range(args.seed_per_evaluation)])
+# ---------------------------------------------
+    '''
+    generated_molecules_x_t = {
+        protein_pos
+        protein_v
+        batch_protein
+        init_ligand_pos
+        init_ligand_v
+        batch_ligand
+    }
+    '''
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, activate_energy_time=activate_energy_time)
 
-#                 args.writer.add_scalar("eval/rew{}".format(guidance_scale), mean, global_step=epoch)
-#                 args.writer.add_scalar("eval/std{}".format(guidance_scale), std, global_step=epoch)
-#             score_model.q[0].guidance_scale = 1.0 # reset guidance scale
+    result = {
+        'data': data,
+        'pred_ligand_pos': pred_pos,
+        'pred_ligand_v': pred_v,
+        'pred_ligand_pos_traj': pred_pos_traj,
+        'pred_ligand_v_traj': pred_v_traj,
+        'time': time_list
+    }
+    logger.info('Sample done!')
 
-#         if args.save_model and ((epoch % save_interval == (save_interval - 1)) or epoch==0):
-#             torch.save(score_model.q[0].state_dict(), os.path.join("./models_rl", str(args.expid), "critic_ckpt{}.pth".format(epoch+1)))
-#         args.writer.add_scalar("critic/loss", avg_loss / num_items, global_step=epoch)
-#         data_p = [0, 10, 25, 50, 75, 90, 100]
-#         if args.debug:
-#             args.writer.add_scalars("target/mean", {str(p): d for p, d in zip(data_p, np.percentile(score_model.q[0].all_mean, data_p))}, global_step=epoch)
-#             args.writer.add_scalars("target/std", {str(p): d for p, d in zip(data_p, np.percentile(score_model.q[0].all_std, data_p))}, global_step=epoch)
-#             args.writer.add_scalars("target/debug", {str(p): d for p, d in zip(data_p, np.percentile(score_model.q[0].debug_used, data_p))}, global_step=epoch)
+    # result_path = args.result_path
+    result_path = './outputs'
+    os.makedirs(result_path, exist_ok=True)
+    shutil.copyfile(config, os.path.join(result_path, 'sample.yml'))
+    # torch.save(result, os.path.join(result_path, f'result_{args.data_id}.pt'))
+    torch.save(result, os.path.join(result_path, f'result_{1}.pt'))

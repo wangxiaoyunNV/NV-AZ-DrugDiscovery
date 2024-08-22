@@ -965,8 +965,8 @@ class ScorePosNet3D(nn.Module):
         }
     
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
-                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor,
-                        num_steps=None, center_pos_mode=None, pos_only=False):
+                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor, 
+                        num_steps=None, center_pos_mode=None, pos_only=False, activate_energy_time=100):
 
         gradient_list = []
         gradient_list_after_activation = []
@@ -1021,7 +1021,6 @@ class ScorePosNet3D(nn.Module):
         gradient_times = []
         gradient_after_activation_times = []
 
-        activate_energy_time = 100
         # ligand_pos, ligand_v = init_ligand_pos, init_ligand_v
         # time sequence
         # time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
@@ -1168,6 +1167,7 @@ class ScorePosNet3D(nn.Module):
                 gradient_list.append(init_ligand_pos.grad)
 
             if init_ligand_pos.grad is not None and i < activate_energy_time:
+                print(f"activate_energy_time: {activate_energy_time}")
                 gradient_after_activation_times.append(i)
                 gradient_list_after_activation.append(init_ligand_pos.grad)
                 # Compute the new position without performing in-place operations

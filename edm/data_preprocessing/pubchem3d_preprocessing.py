@@ -187,7 +187,7 @@ if __name__ == "__main__":
     paths = [all_paths[i] for i in split_idx if i < len(all_paths)]
     print("Number of files to process:", len(paths))
     total_size = 0
-    dp = DataProcessing("data/pubchem_new", suffix=f"_{proc_id:03d}")
+    dp = DataProcessing("/workspace/data/pubchem_new", suffix=f"_{proc_id:03d}")
     for p in paths:
         print("Processing", p)
         try:

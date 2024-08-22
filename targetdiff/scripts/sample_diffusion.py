@@ -29,6 +29,9 @@ from models.molopt_score_model import ScorePosNet3D, log_sample_categorical
 from utils.evaluation import atom_num
 
 
+from src.ddpm import ContinuosDiffusionSampler
+from src.ddpm import MultiCategoricalDiffusionSampler
+
 def unbatch_v_traj(ligand_v_traj, n_data, ligand_cum_atoms):
     all_step_v = [[] for _ in range(n_data)]
     for v in ligand_v_traj:  # step_i
@@ -80,7 +83,7 @@ def sample_diffusion_ligand(model, data, num_samples, batch_size=16, device='cud
                 uniform_logits = torch.zeros(len(batch_ligand), model.num_classes).to(device)
                 init_ligand_v = log_sample_categorical(uniform_logits)
 
-            r = model.sample_diffusion(
+            r = model.sample_diffusion(denoiser = model,
                 protein_pos=batch.protein_pos,
                 protein_v=batch.protein_atom_feature.float(),
                 batch_protein=batch_protein,

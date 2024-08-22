@@ -283,7 +283,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     }
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
-def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
+def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, writer, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
     all_pred_pos, all_pred_v = [], []
     all_pred_pos_traj, all_pred_v_traj = [], []
     # all_pred_v0_traj, all_pred_vt_traj = [], []
@@ -674,7 +674,7 @@ def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_ene
         batch_ligand
     }
     '''
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, activate_energy_time=activate_energy_time)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, writer=writer, activate_energy_time=activate_energy_time)
 
     result = {
         'data': data,
@@ -689,6 +689,6 @@ def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_ene
     # result_path = args.result_path
     result_path = './outputs'
     os.makedirs(result_path, exist_ok=True)
-    shutil.copyfile(config, os.path.join(result_path, 'sample.yml'))
+    shutil.copyfile('configs/sampling.yml', os.path.join(result_path, 'sample.yml'))
     # torch.save(result, os.path.join(result_path, f'result_{args.data_id}.pt'))
     torch.save(result, os.path.join(result_path, f'result_{1}.pt'))

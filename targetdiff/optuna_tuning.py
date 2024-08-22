@@ -41,7 +41,7 @@ study = optuna.create_study(
 )
 
 n_trials = 100
-save_interval = 2  # Save plots and log best params every 10 trials
+save_interval = 3  # Save plots and log best params every 10 trials
 
 for i in range(n_trials):
     study.optimize(objective, n_trials=1)  # Run one trial at a time

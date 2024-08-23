@@ -104,10 +104,10 @@ def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, patienc
             xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
             xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
             xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-        # x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-        # xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-        # xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
-        # xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+        x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
+        xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
+        xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+        xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
         
         return xt.cpu().detach().numpy(), energy_trajectory
 

@@ -283,7 +283,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     }
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
-def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, writer, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
+def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, writer, tradeoff_coeff, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
     all_pred_pos, all_pred_v = [], []
     all_pred_pos_traj, all_pred_v_traj = [], []
     # all_pred_v0_traj, all_pred_vt_traj = [], []
@@ -378,7 +378,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activa
             num_steps=config.sample.num_steps, 
             center_pos_mode=config.sample.center_pos_mode, 
             pos_only=pos_only,
-            activate_energy_time=activate_energy_time
+            activate_energy_time=activate_energy_time,
+            tradeoff_coeff=tradeoff_coeff
         )
 
 # to run targetdiff's sampling process --> this one works
@@ -462,6 +463,7 @@ if __name__ == '__main__':
     parser.add_argument('--timesteps', type=int, default=100, help='Number of diffusion timesteps')
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
     parser.add_argument('--activate_energy_time', type=int, default=100, help='Time when grad on energy starts to be used to update ligand pos')
+    parser.add_argument('--tradeoff_coeff', type=float, default=0.05, help='tradeoff between distance and clash_loss penalty')
 
     # for energy heuristic
     parser.add_argument('--ori_data_path', type=str, default='./data/test_set')
@@ -566,7 +568,7 @@ if __name__ == '__main__':
     ###############################
     # with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
     #     with record_function("guided sampling"):
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time,  tradeoff_coeff=args.tradeoff_coeff)
 
     # print("profiling for vanDerWaals + backward ...")
     # print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))
@@ -592,7 +594,7 @@ if __name__ == '__main__':
 ###########################################################################################
 
 
-def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_energy_time):
+def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_energy_time, tradeoff_coeff):
     # Load configuration
     config = misc.load_config('configs/sampling.yml')
 
@@ -674,7 +676,7 @@ def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_ene
         batch_ligand
     }
     '''
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, writer=writer, activate_energy_time=activate_energy_time)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, writer=writer, activate_energy_time=activate_energy_time, tradeoff_coeff=tradeoff_coeff)
 
     result = {
         'data': data,

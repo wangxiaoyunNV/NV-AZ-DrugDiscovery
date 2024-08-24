@@ -21,6 +21,8 @@ import matplotlib.pyplot as plt
 import time
 import os
 
+import math
+
 # Initialize lists to store memory values over time
 timestamps = []
 total_memory = []
@@ -965,7 +967,7 @@ class ScorePosNet3D(nn.Module):
         }
     
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
-                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor, 
+                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor, tradeoff_coeff,
                         num_steps=None, center_pos_mode=None, pos_only=False, activate_energy_time=100):
 
         gradient_list = []
@@ -1035,7 +1037,15 @@ class ScorePosNet3D(nn.Module):
 
             print(f"printing gpu memory {i} ... ")
             update_gpu_memory()
-
+#########################
+            guidance_weight = cosine_beta_scheduler(
+                timestep=i, 
+                total_timesteps=len(time_seq),
+                initial_weight=guidance_weight,
+                final_weight=0.0
+            )
+            print(f"Updated cosine beta guidance_weight at timestep {i}: {guidance_weight}")
+#########################
             init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
 
             # print("after ...")
@@ -1100,7 +1110,7 @@ class ScorePosNet3D(nn.Module):
 
             ########################
             # energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions) # x_0_pred is the initial predicted ligand position without injected noise 
-            energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
+            energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
@@ -1249,6 +1259,25 @@ class ScorePosNet3D(nn.Module):
             'v0_traj': v0_pred_traj,
             'vt_traj': vt_pred_traj
         }
+
+def cosine_beta_scheduler(timestep, total_timesteps, initial_weight, final_weight):
+    """
+    Cosine beta scheduler to adjust the guidance weight.
+    
+    Args:
+        timestep (int): The current timestep.
+        total_timesteps (int): The total number of timesteps.
+        initial_weight (float): The initial guidance weight.
+        final_weight (float): The final guidance weight.
+        
+    Returns:
+        float: The adjusted guidance weight.
+    """
+    if initial_weight is None or final_weight is None:
+        raise ValueError("initial_weight and final_weight must not be None")
+    cos_inner = (math.pi * timestep) / (2 * total_timesteps)
+    beta = final_weight + (initial_weight - final_weight) * math.cos(cos_inner)
+    return beta
 
 ### for train_critic.py ###
 # def extract(coef, t, batch):

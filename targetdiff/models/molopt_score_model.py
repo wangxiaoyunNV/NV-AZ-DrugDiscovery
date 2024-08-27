@@ -21,6 +21,8 @@ import matplotlib.pyplot as plt
 import time
 import os
 
+import math
+
 # Initialize lists to store memory values over time
 timestamps = []
 total_memory = []
@@ -965,7 +967,7 @@ class ScorePosNet3D(nn.Module):
         }
     
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
-                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor, 
+                        init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor, tradeoff_coeff,
                         num_steps=None, center_pos_mode=None, pos_only=False, activate_energy_time=100):
 
         gradient_list = []
@@ -1006,6 +1008,7 @@ class ScorePosNet3D(nn.Module):
         previous_distance_vector = None
 
         clash_losses = []
+        energies = []
 
         # Initialize lists to store trajectory data
         protein_positions = []
@@ -1021,6 +1024,8 @@ class ScorePosNet3D(nn.Module):
         gradient_times = []
         gradient_after_activation_times = []
 
+        guidance_weights = []
+
         # ligand_pos, ligand_v = init_ligand_pos, init_ligand_v
         # time sequence
         # time_seq = list(reversed(range(self.num_timesteps - num_steps, self.num_timesteps)))
@@ -1035,7 +1040,16 @@ class ScorePosNet3D(nn.Module):
 
             print(f"printing gpu memory {i} ... ")
             update_gpu_memory()
-
+#########################
+            guidance_weight = cosine_beta_scheduler(
+                timestep=i, 
+                total_timesteps=len(time_seq),
+                initial_weight=guidance_weight,
+                final_weight=0.0
+            )
+            guidance_weights.append(guidance_weight)
+            print(f"Updated cosine beta guidance_weight at timestep {i}: {guidance_weight}")
+#########################
             init_ligand_pos.requires_grad_(True) # Enable gradient computation for x_t
 
             # print("after ...")
@@ -1100,7 +1114,7 @@ class ScorePosNet3D(nn.Module):
 
             ########################
             # energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions) # x_0_pred is the initial predicted ligand position without injected noise 
-            energy_pred, previous_distance, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers) # x_0_pred is the initial predicted ligand position without injected noise 
+            energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
@@ -1166,7 +1180,8 @@ class ScorePosNet3D(nn.Module):
                 gradient_times.append(i)
                 gradient_list.append(init_ligand_pos.grad)
 
-            if init_ligand_pos.grad is not None and i < activate_energy_time:
+            # if init_ligand_pos.grad is not None and i < activate_energy_time:
+            if init_ligand_pos.grad is not None:
                 print(f"activate_energy_time: {activate_energy_time}")
                 gradient_after_activation_times.append(i)
                 gradient_list_after_activation.append(init_ligand_pos.grad)
@@ -1236,10 +1251,12 @@ class ScorePosNet3D(nn.Module):
 
         plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory)
         plot_gradients_over_time(gradient_times, gradient_list, gradient_after_activation_times, gradient_list_after_activation)
+        plot_energies_and_distances(clash_losses, distances, energies, clash_loss_scale=1000)
+        plot_guidance_weight(timestamps, guidance_weights)
         init_ligand_pos = init_ligand_pos + offset[batch_ligand]
         # init_ligand_pos = init_ligand_pos
 
-        # plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
+        plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers)
 
         return {
             'pos': init_ligand_pos,
@@ -1250,6 +1267,25 @@ class ScorePosNet3D(nn.Module):
             'vt_traj': vt_pred_traj
         }
 
+def cosine_beta_scheduler(timestep, total_timesteps, initial_weight, final_weight):
+    """
+    Cosine beta scheduler to adjust the guidance weight.
+    
+    Args:
+        timestep (int): The current timestep.
+        total_timesteps (int): The total number of timesteps.
+        initial_weight (float): The initial guidance weight.
+        final_weight (float): The final guidance weight.
+        
+    Returns:
+        float: The adjusted guidance weight.
+    """
+    if initial_weight is None or final_weight is None:
+        raise ValueError("initial_weight and final_weight must not be None")
+    cos_inner = (math.pi * timestep) / (2 * total_timesteps)
+    beta = final_weight + (initial_weight - final_weight) * math.cos(cos_inner)
+    return beta
+
 ### for train_critic.py ###
 # def extract(coef, t, batch):
 #     # out = coef[t][batch]
@@ -1258,6 +1294,66 @@ class ScorePosNet3D(nn.Module):
 #     elif coef.dim() == 1:
 #         out = coef[t]
 #     return out.unsqueeze(-1)
+
+def plot_guidance_weight(timesteps, guidance_weights):
+    """
+    Plots the guidance weight over time and saves the plot as a PNG file.
+    
+    Args:
+        timesteps (list): List of timesteps.
+        guidance_weights (list): List of corresponding guidance weights.
+        filename (str): Name of the file to save the plot.
+    """
+    plt.figure(figsize=(10, 6))
+    plt.plot(timesteps, guidance_weights, label='Guidance Weight', color='blue')
+    plt.xlabel('Timestep')
+    plt.ylabel('Guidance Weight')
+    plt.title('Guidance Weight Over Time')
+    plt.legend()
+    plt.grid(True)
+    
+    # Save plot as PNG file
+    plt.savefig('guidance_weight_plot.png', format="png", dpi=300)
+    print(f"Plot saved as {'guidance_weight_plot.png'}")
+
+def plot_energies_and_distances(clash_losses, distances, energies, clash_loss_scale=1000):
+    # Compute L2 norms of the distance vectors
+    distance_magnitudes = [torch.norm(torch.tensor(dist)).item() for dist in distances]
+
+    for time, distance_magnitude in enumerate(distance_magnitudes):
+        if time % 20 == 0:
+            print(f"distance_magnitude at iteration {time} is: {distance_magnitude}" )
+
+    # Scale clash losses
+    scaled_clash_losses = [clash_loss * clash_loss_scale for clash_loss in clash_losses]
+    for time, scaled_clash_loss in enumerate(scaled_clash_losses):
+        if time % 20 == 0:
+            print(f"scaled_clash_loss at iteration {time} is: {scaled_clash_loss}")
+
+    # Plotting distances, clash losses, and energies on the same plot
+    plt.figure(figsize=(10, 5))
+
+    # Plot L2 distance magnitudes
+    plt.plot(distance_magnitudes, label="Distance Magnitude", color="blue")
+
+    # Plot scaled clash losses
+    plt.plot(scaled_clash_losses, label=f"Clash Loss (scaled x{clash_loss_scale})", color="red")
+
+    # Plot energies
+    plt.plot(energies, label="Energy", color="green")
+
+    # Labeling the plot
+    plt.xlabel("Iteration")
+    plt.ylabel("Value")
+    plt.title("Distance Magnitudes, Scaled Clash Losses, and Energies over Iterations")
+    plt.legend()
+
+    # Save the plot as a PNG file
+    plt.savefig("final_distances_clash_losses_energies.png", format="png", dpi=300)
+
+    # Close the plot
+    plt.close()
+
 
 ### for sample_diffusion.py ###
 def extract(coef, t, batch):
@@ -1275,47 +1371,118 @@ def compute_radius(positions):
     radius = distances.max().item()
     return radius
 
+# def plot_sphere(center, radius, num_points=5):
+#     """
+#     Create a sphere in 3D space.
+
+#     :param center: The center of the sphere (x, y, z).
+#     :param radius: The radius of the sphere.
+#     :param num_points: The number of points to sample on the sphere.
+#     :return: x, y, z coordinates of the sphere's surface.
+#     """
+#     u = np.linspace(0, 2 * np.pi, num_points)
+#     v = np.linspace(0, np.pi, num_points)
+#     u, v = np.meshgrid(u, v)
+
+#     print(f"center: {center}")
+#     print(f"Shape of center: {np.array(center).shape}")
+#     print(f"radius: {radius}")
+#     print(f"Shape of radius: {np.array(radius).shape}")
+    
+#     x = radius * np.sin(v) * np.cos(u) + center[0]
+#     y = radius * np.sin(v) * np.sin(u) + center[1]
+#     z = radius * np.cos(v) + center[2]
+    
+#     return x, y, z
+
 def plot_sphere(center, radius, num_points=5):
     """
     Create a sphere in 3D space.
 
-    :param center: The center of the sphere (x, y, z).
-    :param radius: The radius of the sphere.
+    :param center: The center of the sphere (x, y, z). Should be a list or array with 3 elements.
+    :param radius: The radius of the sphere. Should be a scalar value.
     :param num_points: The number of points to sample on the sphere.
     :return: x, y, z coordinates of the sphere's surface.
     """
+    
+    print(f"center: {center}")
+    print(f"Shape of center: {np.array(center).shape}")
+    print(f"radius: {radius}")
+    print(f"Shape of radius: {np.array(radius).shape}")
+
+    # Ensure center is a NumPy array with the correct shape
+    center = np.asarray(center)
+    if center.shape != (3,):
+        raise ValueError("Center should be a 1D array or list with 3 elements.")
+
+    # Ensure radius is a scalar
+    if np.issubdtype(type(radius), np.number):
+        radius = float(radius)
+    else:
+        raise ValueError("Radius should be a numerical value.")
+
+    # Create the spherical coordinate system
     u = np.linspace(0, 2 * np.pi, num_points)
     v = np.linspace(0, np.pi, num_points)
     u, v = np.meshgrid(u, v)
 
-    print(f"center: {center}, shape: {center.shape}")
-    print(f"radius: {radius}")
-    
+    # Calculate the sphere coordinates
     x = radius * np.sin(v) * np.cos(u) + center[0]
     y = radius * np.sin(v) * np.sin(u) + center[1]
     z = radius * np.cos(v) + center[2]
     
     return x, y, z
 
+# def plot_sphere(center, radius):
+#     u, v = np.mgrid[0:2*np.pi:5j, 0:np.pi:5j]
+    
+#     # Ensure the center is a (3,) array and broadcast it correctly
+#     center = np.asarray(center)
+#     print(f"old center shape: {center.shape}")
+#     print(f"radius: {radius}")
+
+#     if center.shape == (3,):
+#         # Broadcast center to match the shape (5,5)
+#         print("reshaping ... ")
+#         center = center.reshape(1, 1, 3)
+#         print(f"new center shape: {center.shape}")
+    
+#     x = radius * np.sin(v) * np.cos(u) + center[..., 0]
+#     y = radius * np.sin(v) * np.sin(u) + center[..., 1]
+#     z = radius * np.cos(v) + center[..., 2]
+    
+#     return x, y, z
+
 def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
     # Convert positions to lists of coordinates and radii
-    print(f"protein_positions: {protein_positions}")
-    protein_coords_traj = [pos[0] for pos in protein_positions]
-    protein_coords = protein_positions[0]
-    print(f"protein_coords: {protein_coords}")
+    # print(f"protein_positions: {protein_positions}")
+    # protein_coords_traj = [pos[0] for pos in protein_positions]
+    # protein_coords = protein_positions[0]
 
-    ligand_coords = [pos[0] for pos in ligand_positions]
+    print(f"ligand_positions: {ligand_positions}")
+    ligand_positions_cpu = [pos.cpu().detach().numpy() if torch.is_tensor(pos) else np.array(pos) for pos in ligand_positions]
+    print(f"Shape of ligand_positions: {np.array(ligand_positions_cpu).shape}")
+    # ligand_coords = [pos[0] for pos in ligand_positions]
 
-    ligand_coords = [ligand_positions[0]]
+    # ligand_coords = [ligand_positions[0]]
 
     # Convert tensors to NumPy arrays and move to CPU if necessary
     def to_numpy_array(coords):
-        return [pos.detach().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
+        return [pos.detach().cpu().numpy() if isinstance(pos, torch.Tensor) else np.array(pos) for pos in coords]
 
-    protein_coords = to_numpy_array(protein_coords)
-    ligand_coords = to_numpy_array(ligand_coords)
+    # protein_coords = to_numpy_array(protein_coords)
+    # ligand_coords = to_numpy_array(ligand_coords)
 
-    protein_coords_traj = to_numpy_array(protein_coords_traj)
+    # protein_coords_traj = to_numpy_array(protein_coords_traj)
+    
+    # Prepare protein and ligand coordinates
+    protein_coords_traj = to_numpy_array([pos[0] for pos in protein_positions])    
+    protein_coords = to_numpy_array([protein_positions[0]])
+    # print(f"protein_coords: {protein_coords}")
+    ligand_coords = to_numpy_array([ligand_positions[0]])
+    print(f"ligand_coords: {ligand_coords}")
+    ligand_coords_cpu = [coords.cpu().detach().numpy() if torch.is_tensor(coords) else np.array(coords) for coords in ligand_coords]
+    print(f"Shape of ligand_coords: {np.array(ligand_coords_cpu).shape}")
 
     # Create a 3D plot using Plotly
     fig = go.Figure()
@@ -1353,18 +1520,20 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
 
     # Plot spheres representing protein atoms
     # for center_protein, radius_protein in zip(protein_coords, protein_radii):
-    for protein_atom in protein_coords:
-        # x_protein, y_protein, z_protein = plot_sphere(center_protein, radius_protein)
-        print(f"protein_atom: {protein_atom}")
-        x_protein, y_protein, z_protein = plot_sphere(protein_atom, 0.1)
-        fig.add_trace(go.Mesh3d(
-            x=x_protein.flatten(),
-            y=y_protein.flatten(),
-            z=z_protein.flatten(),
-            opacity=0.5,
-            color='blue',
-            visible=False  # Initially hidden
-        ))
+    # for protein_atom in protein_coords:
+    for coord_set in protein_coords:
+        for protein_atom in coord_set:
+            # x_protein, y_protein, z_protein = plot_sphere(center_protein, radius_protein)
+            print(f"protein_atom: {protein_atom}, shape: {protein_atom.shape}")
+            x_protein, y_protein, z_protein = plot_sphere(protein_atom, 0.1)
+            fig.add_trace(go.Mesh3d(
+                x=x_protein.flatten(),
+                y=y_protein.flatten(),
+                z=z_protein.flatten(),
+                opacity=0.5,
+                color='blue',
+                visible=False  # Initially hidden
+            ))
 
     # # Plot spheres representing ligand atoms
     # for center_ligand, radius_ligand in zip(ligand_coords, ligand_radii):
@@ -1406,7 +1575,7 @@ def plot_3d_trajectory(protein_positions, ligand_positions, ligand_centers):
         #     print(f"time_step: {time_step}")
         #     print(f"ligand_atom: {ligand_atom}")
             print(f"ligand_atom: {ligand_atom}")
-            ligand_atom = ligand_atom.detach().numpy()
+            ligand_atom = ligand_atom.detach().cpu().numpy()
             x_ligand, y_ligand, z_ligand = plot_sphere(ligand_atom, 0.03)
             fig.add_trace(go.Mesh3d(
                 x=x_ligand.flatten(),

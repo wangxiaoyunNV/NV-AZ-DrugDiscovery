@@ -10,7 +10,7 @@ from pathlib import Path
 from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
 from src.guidance_plugins import forcefield
-from src.guidance_plugins.utils.misc import EarlyStopping
+# from src.guidance_plugins.utils.misc import EarlyStopping
 
 ATOM_TYPE_DICT = {
     1: 1,
@@ -58,7 +58,7 @@ def sample(
     num_atoms = denoiser.n_classes
     # early_stopping = EarlyStopping(patience=patience)
     use_guidance = beta > 0
-    
+
     xt_pos = (
         torch.normal(
             torch.zeros(n_examples, n_atoms, 3),
@@ -70,9 +70,7 @@ def sample(
     xt_pos = xt_pos + compute_repulsion_term(xt_pos, n_atoms)
     xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
     xt_cat = (
-        torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1))
-        .float()
-        .to(device)
+        torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1)).float().to(device)
     )
     xt = torch.cat((xt_pos, xt_cat), dim=-1)
     mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool).to(device)
@@ -82,22 +80,27 @@ def sample(
         t = torch.from_numpy(np.array([i])).to(device)
         with torch.no_grad():
             x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-       
+
         x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-        
+
         if (t < start_t) and use_guidance:
             xt_cat_mapped = INV_ATOM_DICT[
-                xt_cat.cpu().detach().numpy().astype(np.int32)
+                xt_cat.cpu()
+                .detach()
+                .numpy()
+                .astype(np.int32)
                 # x0_hat_cat.argmax(axis=-1, keepdims=True).cpu().detach().numpy().astype(np.int32)
             ]
             energy_batch, grad_batch = forcefield.score(
-               xt_pos, xt_cat_mapped, require_grad=True
-               #x0_hat_pos, xt_cat_mapped, require_grad=True
+                xt_pos,
+                xt_cat_mapped,
+                require_grad=True
+                # x0_hat_pos, xt_cat_mapped, require_grad=True
             )
 
             mean_energy = np.nanmean(energy_batch)
             energy_trajectory.append(mean_energy)
-            
+
             grad_batch = torch.tensor(grad_batch).to(device).float()
             recon_rate = len(energy_batch) / len(xt_pos)
             print(
@@ -106,15 +109,16 @@ def sample(
             if sum(sum(xt_cat)) == 0:
                 raise ValueError("All atom types are zero")
             # early_stopping(recon_rate, mean_energy)
-            
+
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
-            new_eps_pos = eps_pos - beta * grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True))
+            new_eps_pos = eps_pos - beta * grad_batch / (
+                1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
+            )
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
             # if early_stopping.stop and guide:
             #     print(f"Early Stopping at {(T-t).item()} >>>>>>>>>>")
-            #     break 
-    
-        
+            #     break
+
         xt_minus_1_pos = ddpm_con.sample_diffusion_step(
             x0_hat_pos, xt_pos, t, mask, deterministic=True
         )
@@ -122,8 +126,6 @@ def sample(
             [x0_hat_cat], xt_cat.long(), t, mask
         )
 
-
-        
         xt_pos = xt_minus_1_pos.float()
         xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
@@ -132,7 +134,7 @@ def sample(
     # this typically produces better results!
     with torch.no_grad():
         x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-        
+
     xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
     xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
     xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
@@ -199,7 +201,10 @@ if __name__ == "__main__":
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1
     np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
-    np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"), energy_trajectory)
+    np.save(
+        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),
+        energy_trajectory,
+    )
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")} is saved')
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
 

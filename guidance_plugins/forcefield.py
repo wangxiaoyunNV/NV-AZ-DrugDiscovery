@@ -5,7 +5,8 @@ import numpy as np
 from openbabel import openbabel as ob
 from openbabel import pybel
 
-from guidance_plugins.utils.cloud2mol import cloud2mol
+# from guidance_plugins.utils.cloud2mol import cloud2mol
+from .utils.cloud2mol import cloud2mol
 
 def compute_energy(
     pybelmol: pybel.Molecule, require_grad: bool = True, forcefield_name: str = "mmff94"

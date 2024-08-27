@@ -1,7 +1,6 @@
 import importlib
 import argparse
-import sys
-sys.path.append('..')
+import os
 
 from tqdm import tqdm
 import numpy as np
@@ -10,27 +9,28 @@ from pathlib import Path
 
 from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
-from guidance_plugins import forcefield
-from guidance_plugins.utils.misc import EarlyStopping
+from src.guidance_plugins import forcefield
+from src.guidance_plugins.utils.misc import EarlyStopping
 
 ATOM_TYPE_DICT = {
-      1: 1,
-      6: 2,
-      7: 3,
-      8: 4,
-      9: 5,
-      14: 6,
-      15: 7,
-      16: 8,
-      17: 9,
-      35: 10,
-      53: 11,
-      0: 0
-    }
+    1: 1,
+    6: 2,
+    7: 3,
+    8: 4,
+    9: 5,
+    14: 6,
+    15: 7,
+    16: 8,
+    17: 9,
+    35: 10,
+    53: 11,
+    0: 0,
+}
 
-INV_ATOM_DICT = np.zeros(len(ATOM_TYPE_DICT) , dtype=np.float32)
+INV_ATOM_DICT = np.zeros(len(ATOM_TYPE_DICT), dtype=np.float32)
 for k in ATOM_TYPE_DICT:
     INV_ATOM_DICT[ATOM_TYPE_DICT[k]] = k
+
 
 def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
     d_mask = 1 - torch.eye(n_atoms, device=x_t.device)[None]
@@ -43,73 +43,101 @@ def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
     return repulsion_term
 
 
-def sample(denoiser, ddpm_con, ddpm_cat, T, n_examples, n_atoms, device, patience = 3, start_t = 100, beta = 0):
+def sample(
+    denoiser,
+    ddpm_con,
+    ddpm_cat,
+    T,
+    n_examples,
+    n_atoms,
+    device,
+    patience=3,
+    start_t=100,
+    beta=0,
+):
     num_atoms = denoiser.n_classes
-    early_stopping = EarlyStopping(patience = patience)
-    guide = True
-    if beta == 0:
-        guide = False
+    # early_stopping = EarlyStopping(patience=patience)
+    use_guidance = beta > 0
     
-    with torch.no_grad():
-        xt_pos = (
-            torch.normal(
-                torch.zeros(n_examples, n_atoms, 3),
-                torch.ones(n_examples, n_atoms, 3),
-            )
-            .float()
-            .to(device)
+    xt_pos = (
+        torch.normal(
+            torch.zeros(n_examples, n_atoms, 3),
+            torch.ones(n_examples, n_atoms, 3),
         )
-        xt_pos = xt_pos + compute_repulsion_term(xt_pos, n_atoms)
-        xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
-        xt_cat = (
-            torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1))
-            .float()
-            .to(device)
-        )
-        xt = torch.cat((xt_pos, xt_cat), dim=-1)
-        mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool).to(device)
-        mean_energy = np.inf
-        energy_trajectory = []
-        for i in tqdm(range(T-1, 0, -1)):
-            t = torch.from_numpy(np.array([i])).to(device)
-            x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)   
-            if t < start_t:
-                if t == 100 and start_t>100:
-                    beta *= 0.1
-                xt_cat_mapped = INV_ATOM_DICT[xt_cat.cpu().detach().numpy().astype(np.int32)]
-                energy_batch, grad_batch = forcefield.score(xt_pos, xt_cat_mapped, require_grad=True)
-                mean_energy = np.nanmean(energy_batch)
-                energy_trajectory.append(mean_energy)
-                if not np.isnan(mean_energy):
-                    grad_batch = torch.tensor(grad_batch).to(device).float()
-                    recon_rate = len(energy_batch) / len(xt_pos)
-                    print(f'mean energy at time {t.item()} with beta: {beta}: {mean_energy}, reconstruction rate : {recon_rate}')
-                    if sum(sum(xt_cat)) == 0:
-                        raise ValueError(f'All atom types are zero')
-                    early_stopping(recon_rate, mean_energy)
-                    eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
-                    new_eps_pos = ddpm_con.update_eps_pos(eps_pos, grad_batch, t, beta)
-                    x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
-                if early_stopping.stop and guide:
-                    print(f'Early Stopping at {(T-t).item()} >>>>>>>>>>')
-                    break
-            x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-            xt_minus_1_pos = ddpm_con.sample_diffusion_step(
-                x0_hat_pos, xt_pos, t, mask, deterministic=True
-            )
-            xt_minus_1_cat = ddpm_cat.sample_diffusion_step(
-                [x0_hat_cat], xt_cat.long(), t, mask
-            )            
-            xt_pos = xt_minus_1_pos.float()
-            xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
-            xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
-            xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-        # x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-        # xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-        # xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
-        # xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+        .float()
+        .to(device)
+    )
+    xt_pos = xt_pos + compute_repulsion_term(xt_pos, n_atoms)
+    xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
+    xt_cat = (
+        torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1))
+        .float()
+        .to(device)
+    )
+    xt = torch.cat((xt_pos, xt_cat), dim=-1)
+    mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool).to(device)
+    mean_energy = np.inf
+    energy_trajectory = []
+    for i in tqdm(range(T - 1, 0, -1)):
+        t = torch.from_numpy(np.array([i])).to(device)
+        with torch.no_grad():
+            x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
+       
+        x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
         
-        return xt.cpu().detach().numpy(), energy_trajectory
+        if (t < start_t) and use_guidance:
+            xt_cat_mapped = INV_ATOM_DICT[
+                xt_cat.cpu().detach().numpy().astype(np.int32)
+                # x0_hat_cat.argmax(axis=-1, keepdims=True).cpu().detach().numpy().astype(np.int32)
+            ]
+            energy_batch, grad_batch = forcefield.score(
+               xt_pos, xt_cat_mapped, require_grad=True
+               #x0_hat_pos, xt_cat_mapped, require_grad=True
+            )
+
+            mean_energy = np.nanmean(energy_batch)
+            energy_trajectory.append(mean_energy)
+            
+            grad_batch = torch.tensor(grad_batch).to(device).float()
+            recon_rate = len(energy_batch) / len(xt_pos)
+            print(
+                f"mean energy at time {t.item()} with beta: {(beta)}: {mean_energy}, reconstruction rate : {recon_rate}"
+            )
+            if sum(sum(xt_cat)) == 0:
+                raise ValueError("All atom types are zero")
+            # early_stopping(recon_rate, mean_energy)
+            
+            eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
+            new_eps_pos = eps_pos - beta * grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True))
+            x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
+            # if early_stopping.stop and guide:
+            #     print(f"Early Stopping at {(T-t).item()} >>>>>>>>>>")
+            #     break 
+    
+        
+        xt_minus_1_pos = ddpm_con.sample_diffusion_step(
+            x0_hat_pos, xt_pos, t, mask, deterministic=True
+        )
+        xt_minus_1_cat = ddpm_cat.sample_diffusion_step(
+            [x0_hat_cat], xt_cat.long(), t, mask
+        )
+
+
+        
+        xt_pos = xt_minus_1_pos.float()
+        xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
+        xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
+        xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+
+    # this typically produces better results!
+    with torch.no_grad():
+        x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
+        
+    xt_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
+    xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+    xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+
+    return xt.cpu().detach().numpy(), energy_trajectory
 
 
 if __name__ == "__main__":
@@ -120,15 +148,15 @@ if __name__ == "__main__":
     parser.add_argument("--n-atoms", type=int, default=None)
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--output-dir", type=str, default=None)
-    parser.add_argument("--beta", type=float, default=0)    
-    parser.add_argument("--start_t", type=int, default=0)    
-    parser.add_argument("--patience", type=int, default=0)    
-    
+    parser.add_argument("--beta", type=float, default=0)
+    parser.add_argument("--start_t", type=int, default=0)
+    parser.add_argument("--patience", type=int, default=0)
+
     args = parser.parse_args()
 
     n_mols = args.n_molecules
     n_atoms = args.n_atoms
-     
+
     out_dir = Path(args.output_dir)
     out_dir.mkdir(exist_ok=True, parents=True)
     print(f"Saving the sampled mols in {str(out_dir)}")
@@ -140,27 +168,43 @@ if __name__ == "__main__":
         importlib.import_module(f"src.models.{model_name.lower()}.model"), model_name
     )
     device = args.device
-    
+
     model = model_class.load_from_checkpoint(checkpoint, device)
     print(f"{model_name} model loaded on {device}")
-    
+
     model = model.eval()
 
     ddpm_con = ContinuosDiffusionSampler(args.steps).to(device)
-    ddpm_cat = MultiCategoricalDiffusionSampler(args.steps, categorical_dims=[model.n_classes]).to(
-        device
-    )
+    ddpm_cat = MultiCategoricalDiffusionSampler(
+        args.steps, categorical_dims=[model.n_classes]
+    ).to(device)
 
     print(f"Generating {n_mols} mols with {n_atoms} atoms")
 
-    samples, energy_trajectory = sample(model, ddpm_con, ddpm_cat, args.steps, n_mols, n_atoms, device, args.patience, args.start_t, args.beta)
+    samples, energy_trajectory = sample(
+        model,
+        ddpm_con,
+        ddpm_cat,
+        args.steps,
+        n_mols,
+        n_atoms,
+        device,
+        args.patience,
+        args.start_t,
+        args.beta,
+    )
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
-    np.save(str(out_dir / f"{out_fn_prefix}.npy"), samples)
-    np.save(str(out_dir / f"{out_fn_prefix}_trajectory.npy"), energy_trajectory)
-    print(f'{str(out_dir / f"{out_fn_prefix}.npy")} is saved')
-    print(f'{str(out_dir / f"{out_fn_prefix}_trajectory.npy")} is saved')
+    fn_count = 0
+    while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
+        fn_count += 1
+    np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
+    np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"), energy_trajectory)
+    print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")} is saved')
+    print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
 
-    energy_batch, _ = forcefield.score(samples[..., :3], samples[..., 3,np.newaxis], require_grad=False)
-    print(f'mean energy : {np.mean(energy_batch)}')
+    energy_batch, _ = forcefield.score(
+        samples[..., :3], samples[..., 3, np.newaxis], require_grad=False
+    )
+    print(f"Mean energy : {np.mean(energy_batch)}")
     print(f"Finished generating {n_mols} samples")

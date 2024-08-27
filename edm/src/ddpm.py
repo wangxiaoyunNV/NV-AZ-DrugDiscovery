@@ -206,26 +206,26 @@ class ContinuosDiffusionSampler(torch.nn.Module):
 
     @torch.no_grad()
     def predict_eps_from_x0_hat(self, x_0_hat_pos, x_t_pos, t, mask=None):
-        sqrt_recip_alphas_cumprod = torch.sqrt(1 / self.bar_alphas[t])
-        sqrt_recipm1_alphas_cumprod = torch.sqrt(1 / self.bar_alphas[t] - 1)
+        sqrt_recip_alphas_cumprod = torch.sqrt(self.bar_alphas[t])
+        sqrt_recipm1_alphas_cumprod = torch.sqrt(1 - self.bar_alphas[t])
         for _ in x_0_hat_pos.shape[1:]:
             sqrt_recip_alphas_cumprod = sqrt_recip_alphas_cumprod.unsqueeze(-1)
             sqrt_recipm1_alphas_cumprod = sqrt_recipm1_alphas_cumprod.unsqueeze(-1)
-        a = sqrt_recip_alphas_cumprod * x_t_pos
-        num = sqrt_recip_alphas_cumprod * x_t_pos - x_0_hat_pos
+        num = x_t_pos - x_0_hat_pos * sqrt_recip_alphas_cumprod
         return num / sqrt_recipm1_alphas_cumprod
-
+    
+    
     @torch.no_grad()
     def predict_x0_hat_from_eps(self, eps_pos, x_t_pos, t, mask=None):
-        sqrt_recip_alphas_cumprod = torch.sqrt(1 / self.bar_alphas[t])
-        sqrt_recipm1_alphas_cumprod = torch.sqrt(1 / self.bar_alphas[t] - 1)
-        for _ in x_t_pos.shape[1:]:
+        sqrt_recip_alphas_cumprod = torch.sqrt(self.bar_alphas[t])
+        sqrt_recipm1_alphas_cumprod = torch.sqrt(1 - self.bar_alphas[t])
+        for _ in eps_pos.shape[1:]:
             sqrt_recip_alphas_cumprod = sqrt_recip_alphas_cumprod.unsqueeze(-1)
             sqrt_recipm1_alphas_cumprod = sqrt_recipm1_alphas_cumprod.unsqueeze(-1)
-        return (
-            sqrt_recip_alphas_cumprod * x_t_pos - sqrt_recipm1_alphas_cumprod * eps_pos
-        )
+    
+        return (x_t_pos - eps_pos * sqrt_recipm1_alphas_cumprod) / sqrt_recip_alphas_cumprod
 
+    
     @torch.no_grad()
     def update_eps_pos(self, eps_pos, guidance, t, beta):
         sqrt_recip_alphas_cumprod = torch.sqrt(1 / self.bar_alphas[t])
@@ -234,6 +234,7 @@ class ContinuosDiffusionSampler(torch.nn.Module):
         new_eps_pos = eps_pos - beta * sqrt_recip_alphas_cumprod * guidance
         return new_eps_pos
 
+    
     @torch.no_grad()
     def sample_diffusion_step(self, x_0_hat, x_t, t, mask, deterministic=False):
         x_t_minus_1 = self.q_posterior(x_0=x_0_hat, x_t=x_t, t=t, mask=mask)

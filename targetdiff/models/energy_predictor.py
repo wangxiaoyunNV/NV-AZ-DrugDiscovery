@@ -62,7 +62,7 @@ class energyPredictor(torch.nn.Module):
         return protein_pos, ligand_pos, offset
 
 
-    def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff):
+    def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff):
         # Center pos
         protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
         
@@ -92,10 +92,19 @@ class energyPredictor(torch.nn.Module):
                         else:
                             print(f"Distance vector changed from {previous_distance_vector} to {distance_vector}")
 
+                    previous_distance_vector = distance_vector
+
                     distance_magnitude = torch.norm(distance_vector)  # Magnitude of the vector
-                    distance_penalty = tradeoff_coeff * (distance_magnitude) ** 2
+                    # distance_penalty = tradeoff_coeff * (distance_magnitude) ** 2
+                    distance_penalty = 0.05 * (distance_magnitude) ** 2
                     energy = loss_clash + distance_penalty
+
+                    print(f"distance vector: {distance_vector}")
+                    print(f"distance magnitude: {distance_magnitude}")
+                    print(f"distance penalty is: {distance_penalty}")
+                    print(f"total energy is: {energy}")
                     
+                    energies.append(energy.item())
                     # protein_positions.append(protein_center.tolist())
                     # ligand_positions.append(ligand_center.tolist())
 
@@ -115,28 +124,68 @@ class energyPredictor(torch.nn.Module):
                         print(f"Step {i}: Clash Loss = {clash_loss}")
             
             print(f"energy is: {energy}")
-            self.plot_energies_and_distances(clash_losses, distances)
+            # Plot distance vectors and clash losses
+            plot_clash_loss_and_distances(clash_losses, distances)
+            print("plotting...")
 
-        return energy, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers
+            self.plot_energies_and_distances(clash_losses, distances, energies)
+
+        return energy, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers
     
-    def plot_energies_and_distances(self, clash_losses, distances):
-        # Plotting distances and clash losses on the same plot
+    def plot_energies_and_distances(self, clash_losses, distances, energies, clash_loss_scale=1000):
+        # Compute L2 norms of the distance vectors
+        distance_magnitudes = [torch.norm(torch.tensor(dist)).item() for dist in distances]
+
+        # Scale clash losses
+        scaled_clash_losses = [clash_loss * clash_loss_scale for clash_loss in clash_losses]
+
+        # Plotting distances, clash losses, and energies on the same plot
         plt.figure(figsize=(10, 5))
 
-        # Plot distances
-        plt.plot(distances, label="Distance", color="blue")
+        # Plot L2 distance magnitudes
+        plt.plot(distance_magnitudes, label="Distance Magnitude", color="blue")
 
-        # Plot clash losses
-        plt.plot(clash_losses, label="Clash Loss", color="red")
+        # Plot scaled clash losses
+        plt.plot(scaled_clash_losses, label=f"Clash Loss (scaled x{clash_loss_scale})", color="red")
+
+        # Plot energies
+        plt.plot(energies, label="Energy", color="green")
 
         # Labeling the plot
         plt.xlabel("Iteration")
         plt.ylabel("Value")
-        plt.title("Distances and Clash Losses over Iterations")
+        plt.title("Distance Magnitudes, Scaled Clash Losses, and Energies over Iterations")
         plt.legend()
 
         # Save the plot as a PNG file
-        plt.savefig("distances_clash_losses.png", format="png", dpi=300)
+        plt.savefig("distances_clash_losses_energies.png", format="png", dpi=300)
 
         # Close the plot
         plt.close()
+
+def plot_clash_loss_and_distances(clash_losses, distances):
+    time_steps = list(range(len(clash_losses)))  # Assuming clash_losses and distances have the same length
+    fig, ax1 = plt.subplots()
+
+    # Plot clash loss
+    color = 'tab:red'
+    ax1.set_xlabel('Time Step')
+    ax1.set_ylabel('Clash Loss', color=color)
+    ax1.plot(time_steps, clash_losses, color=color, marker='o', label='Clash Loss')
+    ax1.tick_params(axis='y', labelcolor=color)
+
+    # Create a second y-axis for distance
+    ax2 = ax1.twinx()
+    color = 'tab:blue'
+    ax2.set_ylabel('Distance', color=color)
+    ax2.plot(time_steps, distances, color=color, marker='x', linestyle='--', label='Distance')
+    ax2.tick_params(axis='y', labelcolor=color)
+
+    # Add a title and show the plot
+    plt.title('Clash Loss and Distance Over Time Steps')
+    fig.tight_layout()  # Adjust layout to prevent overlap
+    
+    # Save the plot as a PNG file
+    plt.savefig("clash_loss_and_distances.png", format="png", dpi=300)
+    plt.close()
+    plt.show()

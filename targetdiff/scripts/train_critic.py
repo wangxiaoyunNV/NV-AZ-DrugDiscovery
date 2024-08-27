@@ -568,7 +568,7 @@ if __name__ == '__main__':
     ###############################
     # with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
     #     with record_function("guided sampling"):
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time,  tradeoff_coeff=args.tradeoff_coeff)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, ckpt_dir=ckpt_dir, writer=writer, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time,  tradeoff_coeff=args.tradeoff_coeff)
 
     # print("profiling for vanDerWaals + backward ...")
     # print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))

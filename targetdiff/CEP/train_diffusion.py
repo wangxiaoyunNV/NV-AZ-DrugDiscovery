@@ -19,6 +19,10 @@ from datasets.pl_data import FOLLOW_BATCH
 from models.molopt_score_model import ScorePosNet3D
 
 # import update_qt() function from CEP.py
+from dataset.dataset import D4RL_dataset
+from CEP import ScoreNet
+
+score_model= ScoreNet(input_dim=state_dim+action_dim, output_dim=action_dim, marginal_prob_std=marginal_prob_std_fn, args=args).to(args.device)
 
 def get_auroc(y_true, y_pred, feat_mode):
     y_true = np.array(y_true)
@@ -113,6 +117,15 @@ if __name__ == '__main__':
     optimizer = utils_train.get_optimizer(config.train.optimizer, model)
     scheduler = utils_train.get_scheduler(config.train.scheduler, optimizer)
 
+######################
+    def datas_():
+        while True:
+            yield from data_loader
+    datas = datas_()
+    
+    data = next(datas)
+    data = {k: d.to(args.device) for k, d in data.items()}
+######################
 
     def train(it):
         model.train()
@@ -132,10 +145,12 @@ if __name__ == '__main__':
                 batch_ligand=batch.ligand_element_batch
             )
             loss, loss_pos, loss_v = results['loss'], results['loss_pos'], results['loss_v']  # add loss2 which is energy loss from CEP to loss which is targetdiff loss
-            # loss2 = score_model.q[0].update_qt(data)
-            # sum_loss += float(loss2) * batch_size
+########################
+            loss2 = score_model.q[0].update_qt(data)
             loss = loss / config.train.n_acc_batch
-            loss.backward()
+            # loss.backward() 
+            (loss + loss2).backward() # we want to propagate the gradients on CEP energy loss as well
+########################
         orig_grad_norm = clip_grad_norm_(model.parameters(), config.train.max_grad_norm)
         optimizer.step()
 
@@ -177,11 +192,13 @@ if __name__ == '__main__':
                         batch_ligand=batch.ligand_element_batch,
                         time_step=time_step
                     )
-                    loss, loss_pos, loss_v = results['loss'], results['loss_pos'], results['loss_v'] # add loss2 which is energy loss from CEP to loss which is targetdiff loss
-                    # loss2 = score_model.q[0].update_qt(data)
-                    # sum_loss += float(loss2) * batch_size
+                    loss, loss_pos, loss_v = results['loss'], results['loss_pos'], results['loss_v'] # add loss2 which is energy loss from CEP to loss which is targetdiff loss just to monitor in validation
+###########################################
+                    loss2 = score_model.q[0].update_qt(data)
+                    # sum_loss += float(loss) * batch_size
+                    sum_loss += float(loss + loss2) * batch_size
+###########################################
 
-                    sum_loss += float(loss) * batch_size
                     sum_loss_pos += float(loss_pos) * batch_size
                     sum_loss_v += float(loss_v) * batch_size
                     sum_n += batch_size

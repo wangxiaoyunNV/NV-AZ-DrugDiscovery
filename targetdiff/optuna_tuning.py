@@ -15,10 +15,11 @@ def objective(trial):
     # beta = trial.suggest_loguniform('beta', 1e-10, 1e10)
     activate_energy_time = trial.suggest_int('activate_energy_time', 0, 1000)
     guidance_weight = trial.suggest_float('guidance_weight', 0, 1)
-    tradeoff_coeff = trial.suggest_float('tradeoff_coeff', 0, 1)
+    tradeoff_coeff = trial.suggest_float('tradeoff_coeff', 0, 1) # -> fix this for now, when we get rid of distance penalty
+    clash_loss_coeff = trial.suggest_int('clash_loss_coeff', 1, 10000)
     
     # Log the hyperparameters used in the current trial
-    logging.info(f'Running trial with activate_energy_time: {activate_energy_time}, guidance_weight: {guidance_weight} tradeoff_coeff: {tradeoff_coeff}')
+    logging.info(f'Running trial with activate_energy_time: {activate_energy_time}, guidance_weight: {guidance_weight} tradeoff_coeff: {tradeoff_coeff}, clash_loss_coeff: {clash_loss_coeff}')
     
     train_critic_sampler(
         batch_size=32, 
@@ -27,7 +28,8 @@ def objective(trial):
         beta=0, # placeholder value for now
         guidance_weight=guidance_weight, 
         activate_energy_time=activate_energy_time,
-        tradeoff_coeff=tradeoff_coeff
+        tradeoff_coeff=tradeoff_coeff,
+        clash_loss_coeff=clash_loss_coeff
     ) # --> results saved to file
     
     # optimize for vina score

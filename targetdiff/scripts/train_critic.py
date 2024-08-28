@@ -283,7 +283,7 @@ def diffusion_process_with_energy_guidance(diffusion_model, energy_predictor, in
     }
 
 ### taken from sample_diffusion.py in targetdiff to obtain the 7 values in x_t ###
-def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, writer, tradeoff_coeff, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
+def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activate_energy_time, guidance_weight, ckpt_dir, writer, tradeoff_coeff, clash_loss_coeff, batch_size=16, pos_only=False, sample_num_atoms='prior'): 
     all_pred_pos, all_pred_v = [], []
     all_pred_pos_traj, all_pred_v_traj = [], []
     # all_pred_v0_traj, all_pred_vt_traj = [], []
@@ -379,7 +379,8 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activa
             center_pos_mode=config.sample.center_pos_mode, 
             pos_only=pos_only,
             activate_energy_time=activate_energy_time,
-            tradeoff_coeff=tradeoff_coeff
+            tradeoff_coeff=tradeoff_coeff,
+            clash_loss_coeff=clash_loss_coeff
         )
 
 # to run targetdiff's sampling process --> this one works
@@ -594,7 +595,7 @@ if __name__ == '__main__':
 ###########################################################################################
 
 
-def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_energy_time, tradeoff_coeff):
+def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_energy_time, tradeoff_coeff, clash_loss_coeff):
     # Load configuration
     config = misc.load_config('configs/sampling.yml')
 
@@ -676,7 +677,7 @@ def train_critic_sampler(batch_size, device, beta, guidance_weight, activate_ene
         batch_ligand
     }
     '''
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, writer=writer, activate_energy_time=activate_energy_time, tradeoff_coeff=tradeoff_coeff)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, batch_size=batch_size, device=device, guidance_weight=guidance_weight, ckpt_dir=ckpt_dir, writer=writer, activate_energy_time=activate_energy_time, tradeoff_coeff=tradeoff_coeff, clash_loss_coeff=clash_loss_coeff)
 
     result = {
         'data': data,

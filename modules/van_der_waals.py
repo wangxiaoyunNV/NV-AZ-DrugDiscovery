@@ -24,7 +24,9 @@ def compute_body_intersection_loss(protein_coords, ligand_coords, sigma, surface
     # print(f"body_intersection_loss: {loss}")
     return loss
 
-def compute_batch_clash_loss(protein_pos, pred_ligand_pos, batch_protein, batch_ligand, sigma=25, surface_ct=10):
+# def compute_batch_clash_loss(protein_pos, pred_ligand_pos, batch_protein, batch_ligand, sigma=25, surface_ct=10): # sigma might be the strenght of guidance --> it was set to 2 in decompdiff config file
+# def compute_batch_clash_loss(protein_pos, pred_ligand_pos, batch_protein, batch_ligand, sigma=2, surface_ct=4):
+def compute_batch_clash_loss(protein_pos, pred_ligand_pos, batch_protein, batch_ligand, sigma=1000, surface_ct=4):
     loss_clash = torch.tensor(0., device=protein_pos.device)
     # loss_clash = torch.rand(1, device=protein_pos.device)
     num_graphs = batch_ligand.max().item() + 1

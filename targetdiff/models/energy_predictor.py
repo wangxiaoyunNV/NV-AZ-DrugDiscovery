@@ -53,7 +53,7 @@ class energyPredictor(torch.nn.Module):
             pass
         elif mode == 'protein':
             offset = scatter_mean(protein_pos, batch_protein, dim=0)
-            protein_pos = protein_pos - offset[batch_protein]
+            protein_pos = protein_pos - offset[batch_protein] # shape of offset = batch_size * 3, it is an array containing the center of each protein in the batch
             if ligand_pos is not None:
                 ligand_pos = ligand_pos - offset[batch_ligand]
             # print('offset: ', offset)
@@ -62,7 +62,7 @@ class energyPredictor(torch.nn.Module):
         return protein_pos, ligand_pos, offset
 
 
-    def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff):
+    def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff):
         # Center pos
         protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
         
@@ -78,10 +78,17 @@ class energyPredictor(torch.nn.Module):
                     loss_clash = compute_batch_clash_loss(
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
-                    
+####################################                    
+                    loss_clash = clash_loss_coeff * loss_clash
+####################################
+                    ligand_center_mean = scatter_mean(init_ligand_pos, self.batch_ligand, dim=0)
+                    # protein_center_mean = scatter_mean(self.protein_pos, self.batch_protein, dim=0)
+                    distance_mean = ligand_center_mean.norm(dim=1).mean() # since protein center is known to always be fixed at 0, we take the norm which measures the distance between ligand_center to 0 to find distance between ligand and protein centers
+                    distance_vector = distance_mean
+####################################
                     protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
                     ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
-                    distance_vector = ligand_center - protein_center  # Vector difference
+                    # distance_vector = ligand_center - protein_center  # Vector difference
                     
                     distances.append(distance_vector.tolist())  # Append as list for easy viewing
                     clash_losses.append(loss_clash.item())
@@ -97,7 +104,9 @@ class energyPredictor(torch.nn.Module):
                     distance_magnitude = torch.norm(distance_vector)  # Magnitude of the vector
                     # distance_penalty = tradeoff_coeff * (distance_magnitude) ** 2
                     distance_penalty = 0.05 * (distance_magnitude) ** 2
+                    # distance_penalty = 20 * (distance_magnitude) ** 2
                     energy = loss_clash + distance_penalty
+                    # energy = loss_clash
 
                     print(f"distance vector: {distance_vector}")
                     print(f"distance magnitude: {distance_magnitude}")

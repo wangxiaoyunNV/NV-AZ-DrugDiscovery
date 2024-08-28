@@ -53,7 +53,7 @@ def preprocess_input(one_hot, charges, charge_power, charge_scale, device):
     return atom_scalars
 
 
-def prepare_context(conditioning, minibatch, property_norms):
+def prepare_context(conditioning, minibatch, property_norms, return_energy=False):
     batch_size, n_nodes, _ = minibatch['positions'].size()
     node_mask = minibatch['atom_mask'].unsqueeze(2)
     context_node_nf = 0
@@ -68,6 +68,7 @@ def prepare_context(conditioning, minibatch, property_norms):
             context_list.append(reshaped)
             context_node_nf += 1
         elif len(properties.size()) == 2 or len(properties.size()) == 3:
+            assert False # prevent node features currently
             # Node feature.
             assert properties.size()[:2] == (batch_size, n_nodes)
 
@@ -86,5 +87,9 @@ def prepare_context(conditioning, minibatch, property_norms):
     # Mask disabled nodes!
     context = context * node_mask
     assert context.size(2) == context_node_nf
-    return context
+    # currently remove all context (s) from the model
+    if return_energy:
+        return 0 * context, properties.view(batch_size, 1, 1) # the latter is a simplified energy
+    else:
+        return 0 * context
 

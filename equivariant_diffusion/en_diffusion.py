@@ -446,14 +446,17 @@ class EnVariationalDiffusion(torch.nn.Module):
 
         return x_pred
 
-    def compute_error(self, net_out, gamma_t, eps):
+    def compute_error(self, net_out, gamma_t, eps, energy=None):
         """Computes error, i.e. the most likely prediction of x."""
         eps_t = net_out
+        # for now, we only care about the minimal and maximum values of the energy
+        with torch.no_grad():
+            guidance = 1 if energy is None else energy.mul(1).softmax(dim=0).mul(net_out.size(0))
         if self.training and self.loss_type == 'l2':
             denom = (self.n_dims + self.in_node_nf) * eps_t.shape[1]
-            error = sum_except_batch((eps - eps_t) ** 2) / denom
+            error = sum_except_batch(guidance * (eps - eps_t) ** 2) / denom
         else:
-            error = sum_except_batch((eps - eps_t) ** 2)
+            error = sum_except_batch(guidance * (eps - eps_t) ** 2)
         return error
 
     def log_constants_p_x_given_z0(self, x, node_mask):
@@ -563,7 +566,7 @@ class EnVariationalDiffusion(torch.nn.Module):
 
         return log_p_xh_given_z
 
-    def compute_loss(self, x, h, node_mask, edge_mask, context, t0_always):
+    def compute_loss(self, x, h, node_mask, edge_mask, context, t0_always, energy=None):
         """Computes an estimator for the variational lower bound, or the simple loss (MSE)."""
 
         # This part is about whether to include loss term 0 always.
@@ -609,7 +612,7 @@ class EnVariationalDiffusion(torch.nn.Module):
         net_out = self.phi(z_t, t, node_mask, edge_mask, context)
 
         # Compute the error.
-        error = self.compute_error(net_out, gamma_t, eps)
+        error = self.compute_error(net_out, gamma_t, eps, energy=energy)
 
         if self.training and self.loss_type == 'l2':
             SNR_weight = torch.ones_like(error)
@@ -685,7 +688,7 @@ class EnVariationalDiffusion(torch.nn.Module):
         return loss, {'t': t_int.squeeze(), 'loss_t': loss.squeeze(),
                       'error': error.squeeze()}
 
-    def forward(self, x, h, node_mask=None, edge_mask=None, context=None):
+    def forward(self, x, h, node_mask=None, edge_mask=None, context=None, energy=None):
         """
         Computes the loss (type l2 or NLL) if training. And if eval then always computes NLL.
         """
@@ -698,10 +701,10 @@ class EnVariationalDiffusion(torch.nn.Module):
 
         if self.training:
             # Only 1 forward pass when t0_always is False.
-            loss, loss_dict = self.compute_loss(x, h, node_mask, edge_mask, context, t0_always=False)
+            loss, loss_dict = self.compute_loss(x, h, node_mask, edge_mask, context, t0_always=False, energy=energy)
         else:
             # Less variance in the estimator, costs two forward passes.
-            loss, loss_dict = self.compute_loss(x, h, node_mask, edge_mask, context, t0_always=True)
+            loss, loss_dict = self.compute_loss(x, h, node_mask, edge_mask, context, t0_always=True, energy=energy)
 
         neg_log_pxh = loss
 

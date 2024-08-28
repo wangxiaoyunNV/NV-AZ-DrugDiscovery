@@ -42,8 +42,11 @@ def train_epoch(args, loader, epoch, model, model_dp, model_ema, ema, device, dt
         h = {'categorical': one_hot, 'integer': charges}
 
         if len(args.conditioning) > 0:
-            context = qm9utils.prepare_context(args.conditioning, data, property_norms).to(device, dtype)
+            assert len(args.conditioning) == 1 # currently only on one property
+            context, energy = qm9utils.prepare_context(args.conditioning, data, property_norms, return_energy=True)
+            context, energy = context.to(device, dtype), energy.to(device, dtype)
             assert_correctly_masked(context, node_mask)
+            context = None # here we do not use s
         else:
             context = None
 
@@ -51,7 +54,7 @@ def train_epoch(args, loader, epoch, model, model_dp, model_ema, ema, device, dt
 
         # transform batch through flow
         nll, reg_term, mean_abs_z = losses.compute_loss_and_nll(args, model_dp, nodes_dist,
-                                                                x, h, node_mask, edge_mask, context)
+                                                                x, h, node_mask, edge_mask, context, energy)
         # standard nll from forward KL
         loss = nll + args.ode_regularization * reg_term
         loss.backward()
@@ -132,6 +135,7 @@ def test(args, loader, epoch, eval_model, device, dtype, property_norms, nodes_d
             if len(args.conditioning) > 0:
                 context = qm9utils.prepare_context(args.conditioning, data, property_norms).to(device, dtype)
                 assert_correctly_masked(context, node_mask)
+                context = None
             else:
                 context = None
 

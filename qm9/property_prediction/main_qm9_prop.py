@@ -35,7 +35,7 @@ def train(model, epoch, loader, mean, mad, property, device, partition='train', 
         nodes = nodes.view(batch_size * n_nodes, -1)
         # nodes = torch.cat([one_hot, charges], dim=1)
         edges = prop_utils.get_adj_matrix(n_nodes, batch_size, device)
-        label = data[property].to(device, torch.float32)
+        label = data[property].to(device, torch.float32) if partition == "train" else None
 
         '''
         print("Positions mean")
@@ -77,7 +77,9 @@ def train(model, epoch, loader, mean, mad, property, device, partition='train', 
             loss = loss_l1(pred, (label - mean) / mad)
             loss.backward()
             optimizer.step()
-        else:
+        elif partition == 'evaluate':
+            loss = pred.exp().sum()
+        else: # test: we prefer some molecules with high energy
             loss = loss_l1(mad * pred + mean, label)
 
         res['loss'] += loss.item() * batch_size
@@ -95,8 +97,8 @@ def train(model, epoch, loader, mean, mad, property, device, partition='train', 
     return res['loss'] / res['counter']
 
 
-def test(model, epoch, loader, mean, mad, property, device, log_interval, debug_break=False):
-    return train(model, epoch, loader, mean, mad, property, device, partition='test', log_interval=log_interval, debug_break=debug_break)
+def test(model, epoch, loader, mean, mad, property, device, log_interval, debug_break=False, ev=False):
+    return train(model, epoch, loader, mean, mad, property, device, partition='evaluate' if ev else 'test', log_interval=log_interval, debug_break=debug_break)
 
 
 def get_model(args):

@@ -28,7 +28,7 @@ def get_classifier(dir_path='', device='cpu'):
 def get_args_gen(dir_path):
     with open(join(dir_path, 'args.pickle'), 'rb') as f:
         args_gen = pickle.load(f)
-    assert args_gen.dataset == 'qm9_second_half'
+    # assert args_gen.dataset == 'qm9_second_half'
 
     # Add missing args!
     if not hasattr(args_gen, 'normalization_factor'):
@@ -76,13 +76,15 @@ class DiffusionDataloader:
 
     def sample(self):
         nodesxsample = self.nodes_dist.sample(self.batch_size)
-        context = self.prop_dist.sample_batch(nodesxsample).to(self.device)
+        # context = self.prop_dist.sample_batch(nodesxsample).to(self.device)
+        context = None
         one_hot, charges, x, node_mask = sample(self.args_gen, self.device, self.model,
                                                 self.dataset_info, self.prop_dist, nodesxsample=nodesxsample,
                                                 context=context)
 
         node_mask = node_mask.squeeze(2)
-        context = context.squeeze(1)
+        # context = context.squeeze(1)
+        context = None
 
         # edge_mask
         bs, n_nodes = node_mask.size()
@@ -93,16 +95,16 @@ class DiffusionDataloader:
         edge_mask = edge_mask.view(bs * n_nodes * n_nodes, 1)
 
         prop_key = self.prop_dist.properties[0]
-        if self.unkown_labels:
-            context[:] = self.prop_dist.normalizer[prop_key]['mean']
-        else:
-            context = context * self.prop_dist.normalizer[prop_key]['mad'] + self.prop_dist.normalizer[prop_key]['mean']
+        # if self.unkown_labels:
+        #    context[:] = self.prop_dist.normalizer[prop_key]['mean']
+        #else:
+        #    context = context * self.prop_dist.normalizer[prop_key]['mad'] + self.prop_dist.normalizer[prop_key]['mean']
         data = {
             'positions': x.detach(),
             'atom_mask': node_mask.detach(),
             'edge_mask': edge_mask.detach(),
             'one_hot': one_hot.detach(),
-            prop_key: context.detach()
+            # prop_key: context.detach()
         }
         return data
 
@@ -150,12 +152,12 @@ def main_quantitative(args):
         diffusion_dataloader = DiffusionDataloader(args_gen, model, nodes_dist, prop_dist,
                                                    args.device, batch_size=args.batch_size, iterations=args.iterations)
         print("EDM: We evaluate the classifier on our generated samples")
-        loss = test(classifier, 0, diffusion_dataloader, mean, mad, args.property, args.device, 1, args.debug_break)
+        loss = test(classifier, 0, diffusion_dataloader, mean, mad, args.property, args.device, 1, args.debug_break, ev=True)
         print("Loss classifier on Generated samples: %.4f" % loss)
     elif args.task == 'qm9_second_half':
         print("qm9_second_half: We evaluate the classifier on QM9")
         loss = test(classifier, 0, dataloaders['train'], mean, mad, args.property, args.device, args.log_interval,
-                    args.debug_break)
+                    args.debug_break, ev=True)
         print("Loss classifier on qm9_second_half: %.4f" % loss)
     elif args.task == 'naive':
         print("Naive: We evaluate the classifier on QM9")

@@ -10,6 +10,7 @@ from pathlib import Path
 from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
 from src.guidance_plugins import forcefield
+
 # from src.guidance_plugins.utils.misc import EarlyStopping
 
 ATOM_TYPE_DICT = {
@@ -82,18 +83,20 @@ def sample(
 
         if (t < start_t) and use_guidance:
             if guidance_on_x0:
-                
-                
-                x0_hat_pos, x0_hat_cat, x0_hat_pos_jacob = denoiser.get_output_and_jacobian(xt, t, mask)
+                (
+                    x0_hat_pos,
+                    x0_hat_cat,
+                    x0_hat_pos_jacob,
+                ) = denoiser.get_output_and_jacobian(xt, t, mask)
                 x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
                 x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-            
+
                 x0_cat_mapped = INV_ATOM_DICT[
-                    #xt_cat.cpu()
-                    #.detach()
-                    #.numpy()
-                    #.astype(np.int32)
-                    x0_hat_cat.argmax(axis=-1, keepdims=True).cpu().detach().numpy().astype(np.int32)
+                    x0_hat_cat.argmax(axis=-1, keepdims=True)
+                    .cpu()
+                    .detach()
+                    .numpy()
+                    .astype(np.int32)
                 ]
                 energy_batch, grad_batch = forcefield.score(
                     x0_hat_pos, x0_cat_mapped, require_grad=True
@@ -103,30 +106,25 @@ def sample(
                     x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
                 x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
                 xt_cat_mapped = INV_ATOM_DICT[
-                    xt_cat.cpu()
-                    .detach()
-                    .numpy()
-                    .astype(np.int32)
+                    xt_cat.cpu().detach().numpy().astype(np.int32)
                 ]
                 energy_batch, grad_batch = forcefield.score(
-                    xt_pos,
-                    xt_cat_mapped,
-                    require_grad=True
+                    xt_pos, xt_cat_mapped, require_grad=True
                 )
-                
 
             mean_energy = np.nanmean(energy_batch)
             energy_trajectory.append(mean_energy)
 
             grad_batch = torch.tensor(grad_batch).float().to(device)
-            
+
             if guidance_on_x0:
                 grad_batch_shape = grad_batch.shape
                 grad_batch = grad_batch.view(-1, 3, 1)
                 x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
-                grad_batch = torch.bmm( x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
+                grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(
+                    grad_batch_shape
+                )
 
-            
             recon_rate = len(energy_batch) / len(xt_pos)
             print(
                 f"mean energy at time {t.item()} with beta: {(beta)}: {mean_energy}, reconstruction rate : {recon_rate}"
@@ -147,7 +145,6 @@ def sample(
             with torch.no_grad():
                 x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
             x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
-            
 
         xt_minus_1_pos = ddpm_con.sample_diffusion_step(
             x0_hat_pos, xt_pos, t, mask, deterministic=True
@@ -160,7 +157,6 @@ def sample(
         xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-    
 
     # this typically produces better results!
     with torch.no_grad():
@@ -228,7 +224,7 @@ if __name__ == "__main__":
         args.patience,
         args.start_t,
         args.beta,
-        guidance_on_x0=args.x0_guidance
+        guidance_on_x0=args.x0_guidance,
     )
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"

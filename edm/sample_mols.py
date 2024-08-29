@@ -54,6 +54,7 @@ def sample(
     patience=3,
     start_t=100,
     beta=0,
+    guidance_on_x0=False,
 ):
     num_atoms = denoiser.n_classes
     # early_stopping = EarlyStopping(patience=patience)
@@ -78,30 +79,54 @@ def sample(
     energy_trajectory = []
     for i in tqdm(range(T - 1, 0, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
-        with torch.no_grad():
-            x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
-
-        x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
 
         if (t < start_t) and use_guidance:
-            xt_cat_mapped = INV_ATOM_DICT[
-                xt_cat.cpu()
-                .detach()
-                .numpy()
-                .astype(np.int32)
-                # x0_hat_cat.argmax(axis=-1, keepdims=True).cpu().detach().numpy().astype(np.int32)
-            ]
-            energy_batch, grad_batch = forcefield.score(
-                xt_pos,
-                xt_cat_mapped,
-                require_grad=True
-                # x0_hat_pos, xt_cat_mapped, require_grad=True
-            )
+            if guidance_on_x0:
+                
+                
+                x0_hat_pos, x0_hat_cat, x0_hat_pos_jacob = denoiser.get_output_and_jacobian(xt, t, mask)
+                x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
+                x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
+            
+                x0_cat_mapped = INV_ATOM_DICT[
+                    #xt_cat.cpu()
+                    #.detach()
+                    #.numpy()
+                    #.astype(np.int32)
+                    x0_hat_cat.argmax(axis=-1, keepdims=True).cpu().detach().numpy().astype(np.int32)
+                ]
+                energy_batch, grad_batch = forcefield.score(
+                    x0_hat_pos, x0_cat_mapped, require_grad=True
+                )
+            else:
+                with torch.no_grad():
+                    x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
+                x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
+                xt_cat_mapped = INV_ATOM_DICT[
+                    xt_cat.cpu()
+                    .detach()
+                    .numpy()
+                    .astype(np.int32)
+                ]
+                energy_batch, grad_batch = forcefield.score(
+                    xt_pos,
+                    xt_cat_mapped,
+                    require_grad=True
+                )
+                
 
             mean_energy = np.nanmean(energy_batch)
             energy_trajectory.append(mean_energy)
 
-            grad_batch = torch.tensor(grad_batch).to(device).float()
+            grad_batch = torch.tensor(grad_batch).float().to(device)
+            
+            if guidance_on_x0:
+                grad_batch_shape = grad_batch.shape
+                grad_batch = grad_batch.view(-1, 3, 1)
+                x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
+                grad_batch = torch.bmm( x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
+
+            
             recon_rate = len(energy_batch) / len(xt_pos)
             print(
                 f"mean energy at time {t.item()} with beta: {(beta)}: {mean_energy}, reconstruction rate : {recon_rate}"
@@ -118,6 +143,11 @@ def sample(
             # if early_stopping.stop and guide:
             #     print(f"Early Stopping at {(T-t).item()} >>>>>>>>>>")
             #     break
+        else:
+            with torch.no_grad():
+                x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
+            x0_hat_pos = x0_hat_pos - x0_hat_pos.mean(axis=-2, keepdims=True)
+            
 
         xt_minus_1_pos = ddpm_con.sample_diffusion_step(
             x0_hat_pos, xt_pos, t, mask, deterministic=True
@@ -130,6 +160,7 @@ def sample(
         xt_pos = xt_pos - xt_pos.mean(axis=-2, keepdims=True)
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+    
 
     # this typically produces better results!
     with torch.no_grad():
@@ -153,6 +184,7 @@ if __name__ == "__main__":
     parser.add_argument("--beta", type=float, default=0)
     parser.add_argument("--start_t", type=int, default=0)
     parser.add_argument("--patience", type=int, default=0)
+    parser.add_argument("--x0-guidance", action="store_true", default=False)
 
     args = parser.parse_args()
 
@@ -182,6 +214,8 @@ if __name__ == "__main__":
     ).to(device)
 
     print(f"Generating {n_mols} mols with {n_atoms} atoms")
+    if args.x0_guidance:
+        print("Using guidance on x0")
 
     samples, energy_trajectory = sample(
         model,
@@ -194,6 +228,7 @@ if __name__ == "__main__":
         args.patience,
         args.start_t,
         args.beta,
+        guidance_on_x0=args.x0_guidance
     )
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"

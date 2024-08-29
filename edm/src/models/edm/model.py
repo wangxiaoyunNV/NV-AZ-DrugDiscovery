@@ -262,6 +262,33 @@ class EDM(torch.nn.Module):
             x1, h1 = xn, hn
         return [x1, torch.nn.functional.log_softmax(self.atom_project(h1), dim=-1)]
 
+
+    def get_output_and_jacobian(self, x, t, mask):
+        x_pos = torch.clone(x[..., :3]).requires_grad_(True)
+        x_cat = x[...,3]
+        x_shape = x_pos.shape
+        size = np.prod(x_shape[:-1])
+        dim = x_shape[-1]
+    
+        # Disable the gradient for the model's weights
+        require_grad_params = {}
+        for i, p in enumerate(self.parameters()):
+            require_grad_params[i] = p.requires_grad
+            p.requires_grad_(False)
+        
+        x_jacob = torch.zeros((size, dim, dim), dtype=x.dtype, device=x.device)
+        y, y_cat = self(torch.cat((x_pos, x_cat[...,None]), -1), t, mask)
+        
+        for i in range(dim):
+            x_pos.grad = torch.zeros_like(x_pos)
+            y.view(-1, dim)[:, i].sum().backward(retain_graph=True)
+            x_jacob[:, i] = x_pos.grad.view(-1, dim)
+    
+        # Enable the gradient for the model's weights
+        for i, p in enumerate(self.parameters()):
+            p.requires_grad_(require_grad_params[i])
+        return y.detach(), y_cat.detach(), x_jacob.view(x_shape + (dim,))
+
     @classmethod
     def load_from_file(cls, file_path, device: torch.device):
         """

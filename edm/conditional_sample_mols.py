@@ -10,8 +10,10 @@ from tqdm.auto import tqdm
 from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
 
+from src.guidance_plugins import conditional_forcefield as forcefield
 
-def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
+
+def compute_repulsion_term(x_t, n_atoms, lambda_=0.1):
     d_mask = 1 - torch.eye(n_atoms, device=x_t.device)[None]
     r = x_t[:, :, None] - x_t[:, None]
     n = torch.linalg.norm(r, axis=-1, keepdims=True)
@@ -46,17 +48,27 @@ for k in ATOM_TYPE_DICT:
 
 
 def conditioned_sample(
-    denoiser, 
-    protein_pocket,
-    ddpm_con, 
-    ddpm_cat, 
+    denoiser,
+    protein,
+    ddpm_con,
+    ddpm_cat,
     T,
     n_examples,
-    n_atoms, 
+    n_atoms,
     device,
+    start_t=100,
+    beta=0,
+    guidance_on_x0=False,
 ):
     num_atoms = denoiser.n_classes
-    
+    use_guidance = beta > 0
+
+    # Load protein pocket
+    protein_ligand = np.load(Path(args.protein) / "pocket.npy", allow_pickle=True)[()]
+    protein_pocket = protein_ligand["ppX"][..., :4]
+    protein_pocket[..., -1] = ATOM_DICT[protein_pocket[..., -1].astype(np.int64)]
+    # End loading
+
     xt_pos = (
         torch.normal(
             torch.zeros(n_examples, n_atoms, 3),
@@ -66,33 +78,97 @@ def conditioned_sample(
         .to(device)
     )
     xt_pos = xt_pos + compute_repulsion_term(xt_pos, n_atoms)
-    
-    y_pos = torch.tensor(protein_pocket[...,:3][None]).float()
-    y_cat = torch.tensor(protein_pocket[...,3:][None]).float()
-    
+
+    y_pos = torch.tensor(protein_pocket[..., :3][None]).float()
+    y_cat = torch.tensor(protein_pocket[..., 3:][None]).float()
+
     y_pos = y_pos.repeat(n_examples, 1, 1).to(device)
     y_cat = y_cat.repeat(n_examples, 1, 1).to(device)
-    
+
     y_mask = torch.zeros(y_pos.shape[:-1], dtype=torch.bool, device=device)
-    
-    com = y_pos.sum(axis=-2, keepdims=True) / (~y_mask).sum(-1, keepdims=True).unsqueeze(-1)
+
+    com = y_pos.sum(axis=-2, keepdims=True) / (~y_mask).sum(
+        -1, keepdims=True
+    ).unsqueeze(-1)
     y_pos = y_pos - com
 
     y = torch.cat((y_pos, y_cat), dim=-1)
-    
+
     xt_cat = (
-        torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1))
-        .float()
-        .to(device)
+        torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1)).float().to(device)
     )
     xt = torch.cat((xt_pos, xt_cat), dim=-1)
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
-    
+
+    mean_energy = np.inf
+    energy_trajectory = []
+
     for i in tqdm(range(T - 1, 0, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
-        with torch.no_grad():
-            x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
-        
+        if (t < start_t) and use_guidance:
+            if guidance_on_x0:
+                (
+                    x0_hat_pos,
+                    x0_hat_cat,
+                    x0_hat_pos_jacob,
+                ) = denoiser.get_output_and_jacobian(xt, y, t, lig_mask, y_mask)
+                x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
+
+                x0_cat_mapped = INV_ATOM_DICT[
+                    x0_hat_cat.argmax(axis=-1, keepdims=True)
+                    .cpu()
+                    .detach()
+                    .numpy()
+                    .astype(np.int32)
+                ]
+                energy_batch, grad_batch = forcefield.score(
+                    x0_hat_pos,
+                    x0_cat_mapped,
+                    str(Path(protein) / "protein.pdb"),
+                    requires_grad=True,
+                )
+            else:
+                with torch.no_grad():
+                    x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
+                xt_cat_mapped = INV_ATOM_DICT[
+                    xt_cat.cpu().detach().numpy().astype(np.int32)
+                ]
+                energy_batch, grad_batch = forcefield.score(
+                    xt_pos,
+                    xt_cat_mapped,
+                    str(Path(protein) / "protein.pdb"),
+                    requires_grad=True,
+                )
+
+            mean_energy = np.nanmean(energy_batch)
+            energy_trajectory.append(mean_energy)
+
+            grad_batch = torch.tensor(grad_batch).float().to(device)
+
+            if guidance_on_x0:
+                grad_batch_shape = grad_batch.shape
+                grad_batch = grad_batch.view(-1, 3, 1)
+                x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
+                grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(
+                    grad_batch_shape
+                )
+            recon_rate = len(energy_batch) / len(xt_pos)
+            print(
+                f"mean energy at time {t.item()} with beta: {(beta)}: {mean_energy}, reconstruction rate : {recon_rate}"
+            )
+
+            if sum(sum(xt_cat)) == 0:
+                raise ValueError("All atom types are zero")
+
+            eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
+            new_eps_pos = eps_pos - beta * grad_batch / (
+                1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
+            )
+            x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
+        else:
+            with torch.no_grad():
+                x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
+
         xt_minus_1_pos = ddpm_con.sample_diffusion_step(
             x0_hat_pos, xt_pos, t, lig_mask, deterministic=True
         )
@@ -101,8 +177,9 @@ def conditioned_sample(
         )
         xt_pos = xt_minus_1_pos.float()
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
+        print((xt_cat == 0).sum())
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-    
+
     # this typically produces better results!
     with torch.no_grad():
         x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
@@ -111,15 +188,15 @@ def conditioned_sample(
     xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
     xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
 
-    xt[...,:3] = xt[...,:3] + com
-    return xt.cpu().numpy()
+    xt[..., :3] = xt[..., :3] + com
+    return xt.cpu().numpy(), energy_trajectory
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=str, default=None)
     parser.add_argument("--device", type=str, default="cpu")
-    parser.add_argument("--protein-pocket", type=str, default=None)
+    parser.add_argument("--protein", type=str, default=None)
     parser.add_argument("--n-molecules", type=int, default=100)
     parser.add_argument("--n-atoms", type=int, default=None)
     parser.add_argument("--steps", type=int, default=1000)
@@ -132,13 +209,6 @@ if __name__ == '__main__':
 
     n_mols = args.n_molecules
     n_atoms = args.n_atoms
-
-    # Load protein pocket
-    protein_ligand = np.load(Path(args.protein_pocket) / "pocket.npy", allow_pickle=True)[()]
-    protein_pocket = protein_ligand["ppX"][...,:4]
-    protein_pocket[...,-1] = ATOM_DICT[protein_pocket[..., -1].astype(np.int64)]
-    # End loading
-    
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(exist_ok=True, parents=True)
@@ -166,18 +236,18 @@ if __name__ == '__main__':
     if args.x0_guidance:
         print("Using guidance on x0")
 
-    samples = conditioned_sample(
+    samples, energy_trajectory = conditioned_sample(
         model,
-        protein_pocket,
+        args.protein,
         ddpm_con,
         ddpm_cat,
         args.steps,
         n_mols,
         n_atoms,
         device,
-        #args.start_t,
-        #args.beta,
-        #guidance_on_x0=args.x0_guidance,
+        args.start_t,
+        args.beta,
+        guidance_on_x0=args.x0_guidance,
     )
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
@@ -185,15 +255,18 @@ if __name__ == '__main__':
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1
     np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
-    #np.save(
-    #    str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),
-    #    energy_trajectory,
-    #)
+    np.save(
+        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),
+        energy_trajectory,
+    )
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")} is saved')
-    #print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
+    print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
 
-    # energy_batch, _ = forcefield.score(
-    #     samples[..., :3], samples[..., 3, np.newaxis], require_grad=False
-    # )
-    # print(f"Mean energy : {np.mean(energy_batch)}")
-    # print(f"Finished generating {n_mols} samples")
+    energy_batch, _ = forcefield.score(
+        samples[..., :3],
+        samples[..., 3, np.newaxis],
+        str(Path(args.protein) / "protein.pdb"),
+        requires_grad=False,
+    )
+    print(f"Mean energy : {np.mean(energy_batch)}")
+    print(f"Finished generating {n_mols} samples")

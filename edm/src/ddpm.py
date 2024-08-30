@@ -478,7 +478,9 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
             sample = gumbel_noise + x
             sample[..., pad] = sample.detach().min() - 1.0
             sample = sample.argmax(dim=-1)
+            print((sample==0).sum())
             sample[mask] = pad
+            print((sample==0).sum())
 
             sample = self.index_to_log_onehot(sample[..., None], K)
             samples.append(sample[0])

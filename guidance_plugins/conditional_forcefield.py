@@ -25,7 +25,7 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
 
     # add Hs
     non_hs_atom_id = [atom.GetId() for atom in ob.OBMolAtomIter(lligand)]
-    lligand.AddHydrogens()
+    # lligand.AddHydrogens()
     hs_atom_id = [
         atom.GetId()
         for atom in ob.OBMolAtomIter(lligand)
@@ -79,11 +79,15 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
 
 
 def compute_energy(
-    ligand: pybel.Molecule, protein: pybel.Molecule, requires_grad: bool = True, forcefield_name: str = "mmff94"
+    ligand: pybel.Molecule,
+    protein: pybel.Molecule,
+    requires_grad: bool = True,
+    forcefield_name: str = "mmff94",
 ) -> Tuple[float, np.ndarray]:
+    pocket_ligand, ligand_hs_ids, ligand_non_hs_ids = merge_protein_ligands(
+        protein.OBMol, ligand.OBMol
+    )
 
-    pocket_ligand, ligand_hs_ids, ligand_non_hs_ids = merge_protein_ligands(protein.OBMol, ligand.OBMol)
-    
     # Setup the force field
     forcefield = ob.OBForceField.FindForceField(forcefield_name)
 
@@ -105,24 +109,12 @@ def compute_energy(
     if abs(energy) >= energy_thre:
         energy = np.nan
 
-    if verbose:
-        print(setup_status & opt_status)
-    return lpocket_ligand
-
-
-    
-    # Assign force field parameters to the molecule
-    forcefield.Setup(ob_mol)
-    # Calculate the energy
-    energy = forcefield.Energy()
-    energy_thre = 10**4
-    if abs(energy) >= energy_thre:
-        energy = np.nan
-
     n_atom = len(atom_ids)
     gradient = np.zeros((n_atom, 3), dtype=np.float32)
     if ~np.isnan(energy) and requires_grad:
-        for atom in atom_ids:
+        #  Need to double check if the order is preserved
+        for i, atom_id in enumerate(atom_ids):
+            atom = lpocket_ligand.GetAtomById(atom_id)
             force = forcefield.GetGradient(atom)
             force_xyz = np.array([force.GetX(), force.GetY(), force.GetZ()])
             except_bool = np.logical_or(np.isnan(force_xyz), np.isinf(force_xyz))
@@ -136,7 +128,10 @@ def compute_energy(
 
 
 def score(
-    xt_pos: np.ndarray, xt_cat: np.ndarray, protein_path: str, requires_grad: bool = True
+    xt_pos: np.ndarray,
+    xt_cat: np.ndarray,
+    protein_path: str,
+    requires_grad: bool = True,
 ) -> Tuple[List[float], np.ndarray]:
     """
     xt_pos : batch x num_atom x 3
@@ -151,6 +146,6 @@ def score(
         if rdmol:
             energy, grad = compute_energy(ob_mol, protein, requires_grad=requires_grad)
             energy_batch.append(energy)
-            if require_grad:
+            if requires_grad:
                 grad_batch[i, :, :] = grad
     return energy_batch, grad_batch

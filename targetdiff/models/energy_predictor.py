@@ -22,7 +22,7 @@ import plotly.graph_objects as go
 import webbrowser
 import json
 
-import torch
+from guidance_plugins import forcefield
 
 class energyPredictor(torch.nn.Module):
     def __init__(self, config, protein_pos, batch_protein, batch_ligand, energy_drift_opt):
@@ -61,10 +61,12 @@ class energyPredictor(torch.nn.Module):
             raise NotImplementedError
         return protein_pos, ligand_pos, offset
 
-
-    def vanDerWaals(self, x_0_pred, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff):
+    # def vanDerWaals(self, x_0_pred, v0_pred, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff):
+    def vanDerWaals(self, init_ligand_pos, init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff):
+        print(f"ligand_pos before centering: {init_ligand_pos}")
         # Center pos
-        protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
+        # protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
+        protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, init_ligand_pos, self.batch_protein, self.batch_ligand)
         
         xt = init_ligand_pos  # Skip updating gradients
         ori_x0 = xt + offset[self.batch_ligand]  # Original ligand position
@@ -75,9 +77,38 @@ class energyPredictor(torch.nn.Module):
                     num_drifts = sum(1 for drift in self.energy_drift_opt if drift['type'] == 'clash')
                     print(f"Number of drifts: {num_drifts}")
                     print(f"drift: {drift}")
-                    loss_clash = compute_batch_clash_loss(
-                        self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
-                        sigma=drift['sigma'], surface_ct=drift['gamma'])
+                    # loss_clash = compute_batch_clash_loss(
+                    #     self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
+                    #     sigma=drift['sigma'], surface_ct=drift['gamma'])
+###############################
+                    print(f"ori_x0: Value = {ori_x0}, Type = {type(ori_x0)}, Shape = {ori_x0.shape} ")
+                    print(f"init_ligand_v: Value = {init_ligand_v}, Type = {type(init_ligand_v)}, Shape = {init_ligand_v.shape}")
+
+                    print(f"ligand_pos after centering: {init_ligand_pos}")
+                    # print(f"ligand_v: {ligand_v}")
+
+                    '''
+                    format:
+                    position tensor: [batch_size, num_atoms, 3]
+                    atom type tensor: [batch_size, num_atoms]
+                    '''
+                    # energy_batch, grad_batch = forcefield.score( # inputs are position and atom types for an ENTIRE BATCH of ligand molecules, output is energy for the ENTIRE BATCH
+                    #     ori_x0, init_ligand_v, require_grad=True
+                    # )
+
+                    energy_batch, grad_batch = forcefield.score(
+                        ori_x0.unsqueeze(0),           # Add batch dimension to ori_x0
+                        init_ligand_v.unsqueeze(0),     # Add batch dimension to init_ligand_v
+                        require_grad=True
+                    )
+
+                    print(f"energy_batch: {energy_batch}")
+                    print(f"grad_batch: {grad_batch}")
+                    loss_clash = np.nanmean(energy_batch)
+                    print(f"mean clash_loss: {loss_clash}")
+                    #  not sure what to do with grad_batch yet?????
+
+                    assert(False)
 ####################################                    
                     loss_clash = clash_loss_coeff * loss_clash
 ####################################

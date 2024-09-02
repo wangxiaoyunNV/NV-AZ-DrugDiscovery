@@ -13,7 +13,7 @@ from src.ddpm import MultiCategoricalDiffusionSampler
 from src.guidance_plugins import conditional_forcefield as forcefield
 
 
-def compute_repulsion_term(x_t, n_atoms, lambda_=0.1):
+def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
     d_mask = 1 - torch.eye(n_atoms, device=x_t.device)[None]
     r = x_t[:, :, None] - x_t[:, None]
     n = torch.linalg.norm(r, axis=-1, keepdims=True)
@@ -64,7 +64,7 @@ def conditioned_sample(
     use_guidance = beta > 0
 
     # Load protein pocket
-    protein_ligand = np.load(Path(args.protein) / "pocket.npy", allow_pickle=True)[()]
+    protein_ligand = np.load(Path(protein) / "pocket.npy", allow_pickle=True)[()]
     protein_pocket = protein_ligand["ppX"][..., :4]
     protein_pocket[..., -1] = ATOM_DICT[protein_pocket[..., -1].astype(np.int64)]
     # End loading

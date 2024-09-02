@@ -122,7 +122,7 @@ def conditioned_sample(
                     .astype(np.int32)
                 ]
                 energy_batch, grad_batch = forcefield.score(
-                    x0_hat_pos,
+                    x0_hat_pos + com,
                     x0_cat_mapped,
                     str(Path(protein) / "protein.pdb"),
                     requires_grad=True,
@@ -134,7 +134,7 @@ def conditioned_sample(
                     xt_cat.cpu().detach().numpy().astype(np.int32)
                 ]
                 energy_batch, grad_batch = forcefield.score(
-                    xt_pos,
+                    xt_pos + com,
                     xt_cat_mapped,
                     str(Path(protein) / "protein.pdb"),
                     requires_grad=True,
@@ -177,7 +177,6 @@ def conditioned_sample(
         )
         xt_pos = xt_minus_1_pos.float()
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
-        print((xt_cat == 0).sum())
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
 
     # this typically produces better results!

@@ -1,9 +1,9 @@
 from typing import Tuple
 from typing import List
 
-import numpy as np
 from openbabel import openbabel as ob
 from openbabel import pybel
+import numpy as np
 
 # from guidance_plugins.utils.cloud2mol import cloud2mol
 from .utils.cloud2mol import cloud2mol
@@ -23,28 +23,20 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
             natoms = natoms + 1
         print("Protein atoms:", natoms)
 
-    # add Hs
-    non_hs_atom_id = [atom.GetId() for atom in ob.OBMolAtomIter(lligand)]
-    # lligand.AddHydrogens()
-    hs_atom_id = [
-        atom.GetId()
-        for atom in ob.OBMolAtomIter(lligand)
-        if atom.GetId() not in non_hs_atom_id
-    ]
+    ligand_atom_id = [atom.GetId() for atom in ob.OBMolAtomIter(lligand)]
 
     # store ligand coordinates
     X = []
     for atom in ob.OBMolAtomIter(lligand):
         X.append((atom.GetX(), atom.GetY(), atom.GetZ()))
     X = np.array(X)
-
     # combine ligand atom into protein
     for atom in ob.OBMolAtomIter(lligand):
         a = lprotein.NewAtom()
         a.SetAtomicNum(atom.GetAtomicNum())
         a.SetVector(atom.GetX(), atom.GetY(), atom.GetZ())
         ligand_idx_to_protein_idx[atom.GetIdx()] = a.GetIdx()
-        if atom.GetId() in hs_atom_id:
+        if atom.GetId() in ligand_atom_id:
             ligand_hs_protein_ids.append(a.GetId())
         else:
             ligand_non_hs_protein_ids.append(a.GetId())
@@ -61,6 +53,7 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
         D = np.min(np.sum((x - X) ** 2, axis=-1) ** 0.5)
         if D > th:
             to_remove.append(atom)
+
     for atom in to_remove:
         lprotein.DeleteAtom(atom)
 
@@ -103,7 +96,7 @@ def compute_energy(
         if atom_id not in atom_ids:
             constraints.AddAtomConstraint(atom.GetIdx())
 
-    setup_status = forcefield.Setup(lpocket_ligand, constraints)
+    forcefield.Setup(lpocket_ligand, constraints)
     energy = forcefield.Energy()
     energy_thre = 10**4
     if abs(energy) >= energy_thre:

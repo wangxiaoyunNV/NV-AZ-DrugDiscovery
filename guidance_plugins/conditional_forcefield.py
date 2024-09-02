@@ -13,8 +13,7 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
     lprotein = ob.OBMol(protein)
     lligand = ob.OBMol(ligand)
     ligand_idx_to_protein_idx = {}
-    ligand_hs_protein_ids = []
-    ligand_non_hs_protein_ids = []
+    ligand_protein_atom_ids = []
 
     # sanity check
     if verbose:
@@ -23,23 +22,20 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
             natoms = natoms + 1
         print("Protein atoms:", natoms)
 
-    ligand_atom_id = [atom.GetId() for atom in ob.OBMolAtomIter(lligand)]
-
     # store ligand coordinates
     X = []
     for atom in ob.OBMolAtomIter(lligand):
         X.append((atom.GetX(), atom.GetY(), atom.GetZ()))
     X = np.array(X)
+
     # combine ligand atom into protein
     for atom in ob.OBMolAtomIter(lligand):
         a = lprotein.NewAtom()
         a.SetAtomicNum(atom.GetAtomicNum())
         a.SetVector(atom.GetX(), atom.GetY(), atom.GetZ())
         ligand_idx_to_protein_idx[atom.GetIdx()] = a.GetIdx()
-        if atom.GetId() in ligand_atom_id:
-            ligand_hs_protein_ids.append(a.GetId())
-        else:
-            ligand_non_hs_protein_ids.append(a.GetId())
+        ligand_protein_atom_ids.append(a.GetId())
+
     for bond in ob.OBMolBondIter(lligand):
         ia = ligand_idx_to_protein_idx[bond.GetBeginAtomIdx()]
         oa = ligand_idx_to_protein_idx[bond.GetEndAtomIdx()]
@@ -61,14 +57,12 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
     to_remove = []
     for atom in ob.OBMolAtomIter(lprotein):
         if atom.HighestBondOrder() < 1:
-            if atom.GetId() in ligand_hs_protein_ids:
-                print("WARNING! Removing Hs from ligand")
-            if atom.GetId() in ligand_non_hs_protein_ids:
-                print("WARNING! Removing heavy atom from ligand")
+            if atom.GetId() in ligand_protein_atom_ids:
+                print("WARNING! Removing atom from ligand")
             to_remove.append(atom)
-    for atom in to_remove:
+    for atom in to_remove[::-1]:
         lprotein.DeleteAtom(atom)
-    return lprotein, ligand_hs_protein_ids, ligand_non_hs_protein_ids
+    return lprotein, ligand_protein_atom_ids
 
 
 def compute_energy(
@@ -77,7 +71,7 @@ def compute_energy(
     requires_grad: bool = True,
     forcefield_name: str = "mmff94",
 ) -> Tuple[float, np.ndarray]:
-    pocket_ligand, ligand_hs_ids, ligand_non_hs_ids = merge_protein_ligands(
+    pocket_ligand, ligand_atom_ids = merge_protein_ligands(
         protein.OBMol, ligand.OBMol
     )
 
@@ -87,13 +81,12 @@ def compute_energy(
     if not forcefield:
         raise ValueError(f"Force field {forcefield_name} not found")
 
-    atom_ids = ligand_hs_ids + ligand_non_hs_ids
     lpocket_ligand = ob.OBMol(pocket_ligand)
     constraints = ob.OBFFConstraints()
     for atom in ob.OBMolAtomIter(lpocket_ligand):
         atom_id = atom.GetId()
         # optimize only atoms in atom_ids
-        if atom_id not in atom_ids:
+        if atom_id not in ligand_atom_ids:
             constraints.AddAtomConstraint(atom.GetIdx())
 
     forcefield.Setup(lpocket_ligand, constraints)
@@ -102,11 +95,11 @@ def compute_energy(
     if abs(energy) >= energy_thre:
         energy = np.nan
 
-    n_atom = len(atom_ids)
+    n_atom = len(ligand_atom_ids)
     gradient = np.zeros((n_atom, 3), dtype=np.float32)
     if ~np.isnan(energy) and requires_grad:
         #  Need to double check if the order is preserved
-        for i, atom_id in enumerate(atom_ids):
+        for i, atom_id in enumerate(ligand_atom_ids):
             atom = lpocket_ligand.GetAtomById(atom_id)
             force = forcefield.GetGradient(atom)
             force_xyz = np.array([force.GetX(), force.GetY(), force.GetZ()])

@@ -73,6 +73,25 @@ pybel.ob.obErrorLog.StopLogging()
 #         rdkit_mol = None
 #     return rdkit_mol, mol_b, energy
 
+def center_xyz_coords(coords):
+    num_coords = len(coords)
+
+    mean_x = coords[:, 0].sum() / num_coords
+    mean_y = coords[:, 1].sum() / num_coords
+    mean_z = coords[:, 2].sum() / num_coords
+
+    print(f"Mean of x column: {mean_x}")
+    print(f"Mean of y column: {mean_y}")
+    print(f"Mean of z column: {mean_z}")
+        
+    coords_centered = coords.clone()  # Create a copy of the tensor to avoid in place operations
+    coords_centered[:, 0] = coords_centered[:, 0] - mean_x
+    coords_centered[:, 1] = coords_centered[:, 1] - mean_y
+    coords_centered[:, 2] = coords_centered[:, 2] - mean_z
+
+    print(f"coords_centered: {coords_centered}")
+    return coords_centered
+
 def cloud2mol(
     coords: np.ndarray,
     types: np.ndarray,
@@ -102,6 +121,8 @@ def cloud2mol(
             and the computed energy or None if validation failed
     """
 
+    coords = center_xyz_coords(coords)
+
     print(f"getting atomic nums from index")
     print(f"types.type before: {types.type}")
     types = get_atomic_number_from_index(types, mode='add_aromatic')
@@ -128,51 +149,51 @@ def cloud2mol(
     print(f"old XYZ String:\n{xyz_str}")
 
     # hardcode new string which is a sample output from edm for testing
-    xyz_str = """40
+#     xyz_str = """40
 
-H       0.142007        2.113105        -2.542324
-S       0.502673        0.413217        2.716240
-H       -4.095137       1.806990        -0.691305
-F       -3.366352       1.071940        -1.044213
-N       -0.294207       2.043485        0.841936
-C       0.899464        0.100664        1.751276
-H       -1.921270       2.561415        -1.636253
-H       3.210053        -2.495948       2.090298
-C       0.149469        1.023833        -2.488935
-P       1.743087        1.520760        -0.433265
-H       2.792688        1.265405        -0.237808
-H       -0.802425       -1.524583       -2.380702
-C       -0.122365       -0.906099        1.174703
-H       -0.631266       2.321316        1.816019
-O       1.255443        -2.877666       1.578957
-H       -1.140810       -0.524097       1.370760
-C       -2.143000       1.493547        -1.563008
-H       1.158699        -0.402276       -1.225241
-H       2.334324        -0.667042       3.161816
-H       0.286298        0.566310        -3.494822
-H       1.605748        2.552192        -0.790981
-C       1.356405        0.598672        -1.616436
-C       -3.664496       -0.296218       -0.986714
-H       0.035630        -1.036588       0.106497
-H       1.652615        2.075572        1.586254
-H       3.070914        0.038712        1.665455
-C       2.252258        -0.591500       2.062372
-H       -0.806468       -2.929708       1.515616
-C       -1.201963       0.554303        -1.992247
-C       0.011405        -2.271527       1.870890
-H       -0.972955       1.428266        0.387571
-C       -1.516275       -0.801826       -1.982553
-H       2.241988        0.622944        -2.310219
-C       -4.621995       -0.629555       -0.571040
-I      2.958422        -1.999889       -0.215755
-C       2.404554        -2.024570       1.509732
-H       -2.980799       -2.294439       -1.462319
-H       -0.080121       -2.122304       2.971683
-C       1.039514        1.450655        0.960922
-C       -2.741753       -1.227472       -1.472857
-"""
+# H       0.142007        2.113105        -2.542324
+# S       0.502673        0.413217        2.716240
+# H       -4.095137       1.806990        -0.691305
+# F       -3.366352       1.071940        -1.044213
+# N       -0.294207       2.043485        0.841936
+# C       0.899464        0.100664        1.751276
+# H       -1.921270       2.561415        -1.636253
+# H       3.210053        -2.495948       2.090298
+# C       0.149469        1.023833        -2.488935
+# P       1.743087        1.520760        -0.433265
+# H       2.792688        1.265405        -0.237808
+# H       -0.802425       -1.524583       -2.380702
+# C       -0.122365       -0.906099        1.174703
+# H       -0.631266       2.321316        1.816019
+# O       1.255443        -2.877666       1.578957
+# H       -1.140810       -0.524097       1.370760
+# C       -2.143000       1.493547        -1.563008
+# H       1.158699        -0.402276       -1.225241
+# H       2.334324        -0.667042       3.161816
+# H       0.286298        0.566310        -3.494822
+# H       1.605748        2.552192        -0.790981
+# C       1.356405        0.598672        -1.616436
+# C       -3.664496       -0.296218       -0.986714
+# H       0.035630        -1.036588       0.106497
+# H       1.652615        2.075572        1.586254
+# H       3.070914        0.038712        1.665455
+# C       2.252258        -0.591500       2.062372
+# H       -0.806468       -2.929708       1.515616
+# C       -1.201963       0.554303        -1.992247
+# C       0.011405        -2.271527       1.870890
+# H       -0.972955       1.428266        0.387571
+# C       -1.516275       -0.801826       -1.982553
+# H       2.241988        0.622944        -2.310219
+# C       -4.621995       -0.629555       -0.571040
+# I      2.958422        -1.999889       -0.215755
+# C       2.404554        -2.024570       1.509732
+# H       -2.980799       -2.294439       -1.462319
+# H       -0.080121       -2.122304       2.971683
+# C       1.039514        1.450655        0.960922
+# C       -2.741753       -1.227472       -1.472857
+# """
 
-    print(f"new XYZ String:\n{xyz_str}")
+#     print(f"new XYZ String:\n{xyz_str}")
 
     # Find the index of the first occurrence of *
     first_star_index = xyz_str.find('*')
@@ -239,9 +260,9 @@ C       -2.741753       -1.227472       -1.472857
                 # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol)
                 ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
                 print(f"ff_props: {ff_props}")
-                ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props)
-                print(f"ff: {ff}")
-                energy = ff.CalcEnergy()
+                # ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props)
+                # print(f"ff: {ff}")
+                # energy = ff.CalcEnergy()
                 print(f"Energy: {energy}")
         else:
             print("RDKit molecule creation failed")

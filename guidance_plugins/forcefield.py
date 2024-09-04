@@ -58,9 +58,9 @@ def score(
     print(f"xt_pos shape: {xt_pos.shape}")
     print(f"xt_cat shape: {xt_cat.shape}")
 
-        # Truncate to 40 atoms
-    xt_pos = xt_pos[:, :40, :]
-    xt_cat = xt_cat[:, :40]
+    # Truncate to 40 atoms
+    # xt_pos = xt_pos[:, :40, :]
+    # xt_cat = xt_cat[:, :40]
 
     print(f"xt_pos shape after truncation: {xt_pos.shape}")
     print(f"xt_cat shape after truncation: {xt_cat.shape}")

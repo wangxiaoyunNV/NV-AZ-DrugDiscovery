@@ -81,6 +81,8 @@ class energyPredictor(torch.nn.Module):
                     #     self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                     #     sigma=drift['sigma'], surface_ct=drift['gamma'])
 ###############################
+                    # init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0).float()
+                    init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0)
                     print(f"ori_x0: Value = {ori_x0}, Type = {type(ori_x0)}, Shape = {ori_x0.shape} ")
                     print(f"init_ligand_v: Value = {init_ligand_v}, Type = {type(init_ligand_v)}, Shape = {init_ligand_v.shape}")
 
@@ -98,7 +100,7 @@ class energyPredictor(torch.nn.Module):
 
                     energy_batch, grad_batch = forcefield.score(
                         ori_x0.unsqueeze(0),           # Add batch dimension to ori_x0
-                        init_ligand_v.unsqueeze(0),     # Add batch dimension to init_ligand_v
+                        init_ligand_v,     # Add batch dimension to init_ligand_v
                         require_grad=True
                     )
 

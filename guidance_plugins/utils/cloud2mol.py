@@ -11,6 +11,7 @@ from rdkit import RDLogger
 from openbabel import openbabel as ob
 from openbabel import pybel
 
+from targetdiff.utils.transforms import get_atomic_number_from_index
 
 RDLogger.DisableLog("rdApp.*")
 pybel.ob.obErrorLog.StopLogging()
@@ -100,12 +101,19 @@ def cloud2mol(
             and a Pybel molecule object
             and the computed energy or None if validation failed
     """
+
+    print(f"getting atomic nums from index")
+    print(f"types.type before: {types.type}")
+    types = get_atomic_number_from_index(types, mode='add_aromatic')
+
+    # print(f"types.type after: {types.type}")
+
     _pt = Chem.GetPeriodicTable()
 
     # Convert arrays to lists for easier processing
     try:
         coord_strs = ["\t".join([f"{c:.6f}" for c in cs]) for cs in coords.tolist()]
-        atom_symbols = [_pt.GetElementSymbol(int(atomic)) for atomic in types.tolist()]
+        atom_symbols = [_pt.GetElementSymbol(int(atomic)) for atomic in types]
     except Exception as e:
         print(f"Error converting coordinates or types: {e}")
         return None, None, None
@@ -117,7 +125,54 @@ def cloud2mol(
     ]
     xyz_str = xyz_str_header + "\n".join(xyz_strs)
     
-    print(f"XYZ String:\n{xyz_str}")
+    print(f"old XYZ String:\n{xyz_str}")
+
+    # hardcode new string which is a sample output from edm for testing
+    xyz_str = """40
+
+H       0.142007        2.113105        -2.542324
+S       0.502673        0.413217        2.716240
+H       -4.095137       1.806990        -0.691305
+F       -3.366352       1.071940        -1.044213
+N       -0.294207       2.043485        0.841936
+C       0.899464        0.100664        1.751276
+H       -1.921270       2.561415        -1.636253
+H       3.210053        -2.495948       2.090298
+C       0.149469        1.023833        -2.488935
+P       1.743087        1.520760        -0.433265
+H       2.792688        1.265405        -0.237808
+H       -0.802425       -1.524583       -2.380702
+C       -0.122365       -0.906099        1.174703
+H       -0.631266       2.321316        1.816019
+O       1.255443        -2.877666       1.578957
+H       -1.140810       -0.524097       1.370760
+C       -2.143000       1.493547        -1.563008
+H       1.158699        -0.402276       -1.225241
+H       2.334324        -0.667042       3.161816
+H       0.286298        0.566310        -3.494822
+H       1.605748        2.552192        -0.790981
+C       1.356405        0.598672        -1.616436
+C       -3.664496       -0.296218       -0.986714
+H       0.035630        -1.036588       0.106497
+H       1.652615        2.075572        1.586254
+H       3.070914        0.038712        1.665455
+C       2.252258        -0.591500       2.062372
+H       -0.806468       -2.929708       1.515616
+C       -1.201963       0.554303        -1.992247
+C       0.011405        -2.271527       1.870890
+H       -0.972955       1.428266        0.387571
+C       -1.516275       -0.801826       -1.982553
+H       2.241988        0.622944        -2.310219
+C       -4.621995       -0.629555       -0.571040
+I      2.958422        -1.999889       -0.215755
+C       2.404554        -2.024570       1.509732
+H       -2.980799       -2.294439       -1.462319
+H       -0.080121       -2.122304       2.971683
+C       1.039514        1.450655        0.960922
+C       -2.741753       -1.227472       -1.472857
+"""
+
+    print(f"new XYZ String:\n{xyz_str}")
 
     # Find the index of the first occurrence of *
     first_star_index = xyz_str.find('*')
@@ -151,22 +206,22 @@ def cloud2mol(
         print(f"got to here2")
         print(f"Pybel Molecule: {mol}")
         
-        # # Infer bonds using a timeout
-        # mol_b = func_timeout(bond_timeout, _infer_bonds_, args=(mol,))
-        # print(f"Inferred Bonds: {mol_b}")
+        # Infer bonds using a timeout
+        mol_b = func_timeout(bond_timeout, _infer_bonds_, args=(mol,))
+        print(f"Inferred Bonds: {mol_b}")
 
-        # # Convert to RDKit molecule
-        # mol_str = mol_b.write("mol")
-        mol_str = mol.write("mol")
+        # Convert to RDKit molecule
+        mol_str = mol_b.write("mol")
+        # mol_str = mol.write("mol")
         print(f"mol_str: {mol_str}")
         # rdkit_mol = Chem.MolFromMolBlock(mol_str, removeHs=False, sanitize=sanitize)
         rdkit_mol = Chem.MolFromMolBlock(mol_str, removeHs=True, sanitize=sanitize)
         print(f"RDKit Molecule: {rdkit_mol}")
 
         # Perform a sanity check
-        # sanity_check_mol = Chem.MolFromSmiles(Chem.MolToSmiles(rdkit_mol))
-        # sanity_check_mol = Chem.MolFromSmiles(Chem.MolToSmiles(rdkit_mol,canonical=True))       
-        sanity_check_mol = rdkit_mol
+        sanity_check_mol = Chem.MolFromSmiles(Chem.MolToSmiles(rdkit_mol))
+        sanity_check_mol = Chem.MolFromSmiles(Chem.MolToSmiles(rdkit_mol,canonical=True))       
+        # sanity_check_mol = rdkit_mol
         if sanity_check_mol is None:
             print("Sanity check failed")
             rdkit_mol = None
@@ -180,7 +235,7 @@ def cloud2mol(
             print(f"rdkit_mol2: {rdkit_mol}")
 
             if validate_energy:
-                print(f"got to here")
+                print(f"got to energy eval")
                 # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol)
                 ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
                 print(f"ff_props: {ff_props}")

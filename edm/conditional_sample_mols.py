@@ -48,6 +48,66 @@ for k in ATOM_TYPE_DICT:
     INV_ATOM_DICT[ATOM_TYPE_DICT[k]] = k
 
 
+class EnergyGuidance:
+    def __init__(
+        self, denoiser, protein_path, pocket_com, guidance_type
+    ):
+        self.denoiser = denoiser
+        self.protein_path = protein_path
+        self.com = pocket_com
+        assert guidance_type in ["x0", "xt"]
+        self.guidance_type = guidance_type
+        if self.guidance_type == "x0":
+            self.gradient_fn = self.get_gradient_x0_guidance
+        elif self.guidance_type == "xt":
+            self.gradient_fn = self.get_gradient_xt_guidance
+        else:
+            self.gradient_fn = None
+
+    def get_gradient_x0_guidance(self, xt, x_mask, y, y_mask, t):
+        x0_hat_pos, x0_hat_cat, x0_hat_pos_jacob = self.denoiser.get_output_and_jacobian(
+            xt, y, t, x_mask, y_mask
+        )
+        x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
+        x0_cat_mapped = INV_ATOM_DICT[
+            x0_hat_cat.argmax(axis=-1, keepdims=True)
+            .cpu()
+            .detach()
+            .numpy()
+            .astype(np.int32)
+        ]
+
+        energy_batch, grad_batch = forcefield.score(
+            x0_hat_pos + self.com,
+            x0_cat_mapped,
+            str(Path(self.protein_path) / "protein.pdb"),
+            requires_grad=True,
+        )
+
+        grad_batch = torch.tensor(grad_batch).float().to(xt.device)
+        grad_batch_shape = grad_batch.shape
+        grad_batch = grad_batch.view(-1, 3, 1)
+        x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
+        grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
+        return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
+
+    def get_gradient_xt_guidance(self, xt, x_mask, y, y_mask, t):
+        with torch.no_grad():
+            x0_hat_pos, x0_hat_cat = self.denoiser(xt, y, t, x_mask, y_mask)
+
+        xt_pos = xt[..., :3]
+        xt_cat = xt[..., 3:]
+        xt_cat_mapped = INV_ATOM_DICT[xt_cat.cpu().detach().numpy().astype(np.int32)]
+        energy_batch, grad_batch = forcefield.score(
+            xt_pos + self.com,
+            xt_cat_mapped,
+            str(Path(self.protein_path) / "protein.pdb"),
+            requires_grad=True,
+        )
+        grad_batch = torch.tensor(grad_batch).float().to(xt.device)
+        return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
+
+
 def conditioned_sample(
     denoiser,
     protein,
@@ -101,71 +161,22 @@ def conditioned_sample(
     xt = torch.cat((xt_pos, xt_cat), dim=-1)
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
 
-    mean_energy = np.inf
-    energy_trajectory = []
+    eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
 
     for i in tqdm(range(T - 1, 0, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
+
         if (t < start_t) and use_guidance:
-            if guidance_on_x0:
-                (
-                    x0_hat_pos,
-                    x0_hat_cat,
-                    x0_hat_pos_jacob,
-                ) = denoiser.get_output_and_jacobian(xt, y, t, lig_mask, y_mask)
-                x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
-
-                x0_cat_mapped = INV_ATOM_DICT[
-                    x0_hat_cat.argmax(axis=-1, keepdims=True)
-                    .cpu()
-                    .detach()
-                    .numpy()
-                    .astype(np.int32)
-                ]
-                energy_batch, grad_batch = forcefield.score(
-                    x0_hat_pos + com,
-                    x0_cat_mapped,
-                    str(Path(protein) / "protein.pdb"),
-                    requires_grad=True,
-                )
-            else:
-                with torch.no_grad():
-                    x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
-                xt_cat_mapped = INV_ATOM_DICT[
-                    xt_cat.cpu().detach().numpy().astype(np.int32)
-                ]
-                energy_batch, grad_batch = forcefield.score(
-                    xt_pos + com,
-                    xt_cat_mapped,
-                    str(Path(protein) / "protein.pdb"),
-                    requires_grad=True,
-                )
-
-            mean_energy = np.nanmean(energy_batch)
-            energy_trajectory.append(mean_energy)
-
-            grad_batch = torch.tensor(grad_batch).float().to(device)
-
-            if guidance_on_x0:
-                grad_batch_shape = grad_batch.shape
-                grad_batch = grad_batch.view(-1, 3, 1)
-                x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
-                grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(
-                    grad_batch_shape
-                )
-            recon_rate = len(energy_batch) / len(xt_pos)
-            print(
-                f"mean energy at time {t.item()} with beta: {(beta)}: {mean_energy}, reconstruction rate : {recon_rate}"
+            energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
+                xt, lig_mask, y, y_mask, t
             )
-
-            if sum(sum(xt_cat)) == 0:
-                raise ValueError("All atom types are zero")
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
             new_eps_pos = eps_pos - beta * grad_batch / (
                 1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
             )
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
+
         else:
             with torch.no_grad():
                 x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
@@ -189,7 +200,7 @@ def conditioned_sample(
     xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
 
     xt[..., :3] = xt[..., :3] + com
-    return xt.cpu().numpy(), energy_trajectory
+    return xt.cpu().numpy()
 
 
 if __name__ == "__main__":
@@ -237,7 +248,7 @@ if __name__ == "__main__":
         print("Using guidance on x0")
 
     tin = time()
-    samples, energy_trajectory = conditioned_sample(
+    samples = conditioned_sample(
         model,
         args.protein,
         ddpm_con,
@@ -257,12 +268,12 @@ if __name__ == "__main__":
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1
     np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
-    np.save(
-        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),
-        energy_trajectory,
-    )
+    # np.save(
+    #     str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),
+    #     energy_trajectory,
+    #)
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")} is saved')
-    print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
+    # print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
     with open(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_time.txt"), "w") as fobj:
         fobj.write(f"{tout-tin:f}")
 
@@ -272,5 +283,5 @@ if __name__ == "__main__":
         str(Path(args.protein) / "protein.pdb"),
         requires_grad=False,
     )
-    print(f"Mean energy : {np.mean(energy_batch)}")
+    print(f"Mean energy : {np.nanmean(energy_batch)}")
     print(f"Finished generating {n_mols} samples")

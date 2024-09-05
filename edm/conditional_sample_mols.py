@@ -49,9 +49,7 @@ for k in ATOM_TYPE_DICT:
 
 
 class EnergyGuidance:
-    def __init__(
-        self, denoiser, protein_path, pocket_com, guidance_type
-    ):
+    def __init__(self, denoiser, protein_path, pocket_com, guidance_type):
         self.denoiser = denoiser
         self.protein_path = protein_path
         self.com = pocket_com
@@ -65,9 +63,11 @@ class EnergyGuidance:
             self.gradient_fn = None
 
     def get_gradient_x0_guidance(self, xt, x_mask, y, y_mask, t):
-        x0_hat_pos, x0_hat_cat, x0_hat_pos_jacob = self.denoiser.get_output_and_jacobian(
-            xt, y, t, x_mask, y_mask
-        )
+        (
+            x0_hat_pos,
+            x0_hat_cat,
+            x0_hat_pos_jacob,
+        ) = self.denoiser.get_output_and_jacobian(xt, y, t, x_mask, y_mask)
         x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
         x0_cat_mapped = INV_ATOM_DICT[
             x0_hat_cat.argmax(axis=-1, keepdims=True)
@@ -121,6 +121,8 @@ def conditioned_sample(
     beta=0,
     guidance_on_x0=False,
 ):
+    tin = time()
+
     num_atoms = denoiser.n_classes
     use_guidance = beta > 0
 
@@ -163,10 +165,14 @@ def conditioned_sample(
 
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
 
+    xt_before_eg = None
+
     for i in tqdm(range(T - 1, 0, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
-
         if (t < start_t) and use_guidance:
+            if xt_before_eg is None:
+                xt_before_eg = xt.detach().clone()
+
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
                 xt, lig_mask, y, y_mask, t
             )
@@ -193,14 +199,45 @@ def conditioned_sample(
 
     # this typically produces better results!
     with torch.no_grad():
-        x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
+        x0_hat_pos, x0_hat_cat = denoiser(xt, y, t-1, lig_mask, y_mask)
 
     xt_pos = x0_hat_pos.float()
     xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
     xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
 
     xt[..., :3] = xt[..., :3] + com
-    return xt.cpu().numpy()
+    total_time = time() - tin
+
+    if xt_before_eg is not None:
+        xt_pos = xt_before_eg[..., :3]
+        xt_cat = xt_before_eg[..., 3:]
+        for i in tqdm(range(start_t - 1, 0, -1)):
+            t = torch.from_numpy(np.array([i])).to(device)
+            with torch.no_grad():
+                x0_hat_pos, x0_hat_cat = denoiser(xt_before_eg, y, t, lig_mask, y_mask)
+
+            xt_minus_1_pos = ddpm_con.sample_diffusion_step(
+                x0_hat_pos, xt_pos, t, lig_mask, deterministic=True
+            )
+            xt_minus_1_cat = ddpm_cat.sample_diffusion_step(
+                [x0_hat_cat], xt_cat.long(), t, lig_mask
+            )
+            xt_pos = xt_minus_1_pos.float()
+            xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
+            xt_before_eg = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+
+        with torch.no_grad():
+            x0_hat_pos, x0_hat_cat = denoiser(xt_before_eg, y, t-1, lig_mask, y_mask)
+
+        xt_pos = x0_hat_pos.float()
+        xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+        xt_before_eg = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+
+        xt_before_eg[..., :3] = xt_before_eg[..., :3] + com
+
+        return xt.cpu().numpy(), xt_before_eg.cpu().numpy(), total_time
+    else:
+        return xt.cpu().numpy(), xt.cpu().numpy(), total_time
 
 
 if __name__ == "__main__":
@@ -247,8 +284,7 @@ if __name__ == "__main__":
     if args.x0_guidance:
         print("Using guidance on x0")
 
-    tin = time()
-    samples = conditioned_sample(
+    samples, samples_no_guidance, ts = conditioned_sample(
         model,
         args.protein,
         ddpm_con,
@@ -261,21 +297,34 @@ if __name__ == "__main__":
         args.beta,
         guidance_on_x0=args.x0_guidance,
     )
-    tout = time()
+
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
+    samples_no_guidance[..., 3] = INV_ATOM_DICT[
+        samples_no_guidance[..., 3].astype(np.int32)
+    ]
+
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
     fn_count = 0
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1
     np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
+    np.save(
+        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_no_guidance.npy"),
+        samples_no_guidance,
+    )
+
     # np.save(
     #     str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),
     #     energy_trajectory,
-    #)
+    # )
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")} is saved')
+    print(
+        f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_no_guidance.npy")} is saved'
+    )
+
     # print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
     with open(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_time.txt"), "w") as fobj:
-        fobj.write(f"{tout-tin:f}")
+        fobj.write(f"{ts:f}")
 
     energy_batch, _ = forcefield.score(
         samples[..., :3],

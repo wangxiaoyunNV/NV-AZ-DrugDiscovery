@@ -99,7 +99,7 @@ def sample(
                     .astype(np.int32)
                 ]
                 energy_batch, grad_batch = forcefield.score(
-                    x0_hat_pos, x0_cat_mapped, require_grad=True
+                    x0_hat_pos, x0_cat_mapped, requires_grad=True
                 )
             else:
                 with torch.no_grad():
@@ -109,7 +109,7 @@ def sample(
                     xt_cat.cpu().detach().numpy().astype(np.int32)
                 ]
                 energy_batch, grad_batch = forcefield.score(
-                    xt_pos, xt_cat_mapped, require_grad=True
+                    xt_pos, xt_cat_mapped, requires_grad=True
                 )
 
             mean_energy = np.nanmean(energy_batch)
@@ -240,7 +240,7 @@ if __name__ == "__main__":
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
 
     energy_batch, _ = forcefield.score(
-        samples[..., :3], samples[..., 3, np.newaxis], require_grad=False
+        samples[..., :3], samples[..., 3, np.newaxis], requires_grad=False
     )
     print(f"Mean energy : {np.mean(energy_batch)}")
     print(f"Finished generating {n_mols} samples")

@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import time
 import argparse
 import importlib
 import os
@@ -235,6 +236,7 @@ if __name__ == "__main__":
     if args.x0_guidance:
         print("Using guidance on x0")
 
+    tin = time()
     samples, energy_trajectory = conditioned_sample(
         model,
         args.protein,
@@ -248,6 +250,7 @@ if __name__ == "__main__":
         args.beta,
         guidance_on_x0=args.x0_guidance,
     )
+    tout = time()
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
     fn_count = 0
@@ -260,6 +263,8 @@ if __name__ == "__main__":
     )
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")} is saved')
     print(f'{str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy")} is saved')
+    with open(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_time.txt"), "w") as fobj:
+        fobj.write(f"{tout-tin:f}")
 
     energy_batch, _ = forcefield.score(
         samples[..., :3],

@@ -33,6 +33,7 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
         a = lprotein.NewAtom()
         a.SetAtomicNum(atom.GetAtomicNum())
         a.SetVector(atom.GetX(), atom.GetY(), atom.GetZ())
+        a.SetFormalCharge(atom.GetFormalCharge())
         ligand_idx_to_protein_idx[atom.GetIdx()] = a.GetIdx()
         ligand_protein_atom_ids.append(a.GetId())
 
@@ -57,10 +58,10 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
     to_remove = []
     for atom in ob.OBMolAtomIter(lprotein):
         if atom.HighestBondOrder() < 1:
-            if atom.GetId() in ligand_protein_atom_ids:
-                print("WARNING! Removing atom from ligand")
-            to_remove.append(atom)
-    for atom in to_remove[::-1]:
+            if not atom.GetId() in ligand_protein_atom_ids:
+                # print("WARNING! Removing atom from ligand")
+                to_remove.append(atom)
+    for atom in to_remove:
         lprotein.DeleteAtom(atom)
     return lprotein, ligand_protein_atom_ids
 
@@ -70,9 +71,10 @@ def compute_energy(
     protein: pybel.Molecule,
     requires_grad: bool = True,
     forcefield_name: str = "mmff94",
+    th: float = 5.0,
 ) -> Tuple[float, np.ndarray]:
     pocket_ligand, ligand_atom_ids = merge_protein_ligands(
-        protein.OBMol, ligand.OBMol
+        protein.OBMol, ligand.OBMol, th=th
     )
 
     # Setup the force field
@@ -83,7 +85,9 @@ def compute_energy(
 
     lpocket_ligand = ob.OBMol(pocket_ligand)
     constraints = ob.OBFFConstraints()
+    total_atoms = 0
     for atom in ob.OBMolAtomIter(lpocket_ligand):
+        total_atoms += 1
         atom_id = atom.GetId()
         # optimize only atoms in atom_ids
         if atom_id not in ligand_atom_ids:
@@ -91,13 +95,16 @@ def compute_energy(
 
     forcefield.Setup(lpocket_ligand, constraints)
     energy = forcefield.Energy()
-    energy_thre = 10**4
-    if abs(energy) >= energy_thre:
+    # energy_thre = 10**4
+    # if abs(energy) >= energy_thre:
+    #    energy = np.nan
+
+    if np.isinf(energy):
         energy = np.nan
 
     n_atom = len(ligand_atom_ids)
     gradient = np.zeros((n_atom, 3), dtype=np.float32)
-    if ~np.isnan(energy) and requires_grad:
+    if (not np.isnan(energy)) and requires_grad:
         #  Need to double check if the order is preserved
         for i, atom_id in enumerate(ligand_atom_ids):
             atom = lpocket_ligand.GetAtomById(atom_id)
@@ -118,6 +125,7 @@ def score(
     xt_cat: np.ndarray,
     protein_path: str,
     requires_grad: bool = True,
+    th: float = 5.0,
 ) -> Tuple[List[float], np.ndarray]:
     """
     xt_pos : batch x num_atom x 3
@@ -130,8 +138,12 @@ def score(
     for i, (pos, cat) in enumerate(zip(xt_pos, xt_cat)):
         rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
         if rdmol:
-            energy, grad = compute_energy(ob_mol, protein, requires_grad=requires_grad)
+            energy, grad = compute_energy(
+                ob_mol, protein, th=th, requires_grad=requires_grad
+            )
             energy_batch.append(energy)
             if requires_grad:
                 grad_batch[i, :, :] = grad
+        else:
+            energy_batch.append(np.nan)
     return energy_batch, grad_batch

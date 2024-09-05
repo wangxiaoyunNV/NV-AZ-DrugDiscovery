@@ -465,6 +465,7 @@ if __name__ == '__main__':
     parser.add_argument('--guidance_weight', type=float, default=0.1, help='Guidance weight for energy prediction')
     parser.add_argument('--activate_energy_time', type=int, default=100, help='Time when grad on energy starts to be used to update ligand pos')
     parser.add_argument('--tradeoff_coeff', type=float, default=0.05, help='tradeoff between distance and clash_loss penalty')
+    parser.add_argument('--clash_loss_coeff', type=float, help='coefficient multiplier to scale clash loss to greater value')
 
     # for energy heuristic
     parser.add_argument('--ori_data_path', type=str, default='./data/test_set')
@@ -569,7 +570,7 @@ if __name__ == '__main__':
     ###############################
     # with profile(activities=[ProfilerActivity.CUDA], profile_memory=True, record_shapes=True) as prof:
     #     with record_function("guided sampling"):
-    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, ckpt_dir=ckpt_dir, writer=writer, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time,  tradeoff_coeff=args.tradeoff_coeff)
+    pred_pos, pred_v, pred_pos_traj, pred_v_traj, time_list = obtain_x_t_values(config, diffusion_model, data, config.sample.num_samples, ckpt_dir=ckpt_dir, writer=writer, batch_size=args.batch_size, device=args.device, guidance_weight=args.guidance_weight, activate_energy_time=args.activate_energy_time,  tradeoff_coeff=args.tradeoff_coeff, clash_loss_coeff=args.clash_loss_coeff)
 
     # print("profiling for vanDerWaals + backward ...")
     # print(prof.key_averages().table(sort_by="self_cuda_memory_usage", row_limit=10))

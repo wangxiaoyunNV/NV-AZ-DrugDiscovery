@@ -95,7 +95,7 @@ def center_xyz_coords(coords):
 def cloud2mol(
     coords: np.ndarray,
     types: np.ndarray,
-    bond_timeout: float = 50.0,
+    bond_timeout: float = 5.0,
     validate_energy: bool = True,
     sanitize: bool = True,
 ) -> Tuple[Union[Chem.Mol, None], pybel.Molecule, Union[float, None]]:
@@ -195,29 +195,29 @@ def cloud2mol(
 
 #     print(f"new XYZ String:\n{xyz_str}")
 
-    # Find the index of the first occurrence of *
-    first_star_index = xyz_str.find('*')
+    # # Find the index of the first occurrence of *
+    # first_star_index = xyz_str.find('*')
 
-    # Truncate the string if * is found
-    if first_star_index != -1:
-        xyz_str = xyz_str[:first_star_index]
+    # # Truncate the string if * is found
+    # if first_star_index != -1:
+    #     xyz_str = xyz_str[:first_star_index]
 
-        # Split the truncated string into lines
-        truncated_lines = xyz_str.splitlines()
+    #     # Split the truncated string into lines
+    #     truncated_lines = xyz_str.splitlines()
 
-        # Remove the first two lines (header) since you want to override it
-        truncated_lines = truncated_lines[2:]
+    #     # Remove the first two lines (header) since you want to override it
+    #     truncated_lines = truncated_lines[2:]
 
-        # Recalculate the number of atoms after truncation
-        # This is done by counting the number of lines left after removing the header
-        num_atoms_after_truncation = len(truncated_lines)
+    #     # Recalculate the number of atoms after truncation
+    #     # This is done by counting the number of lines left after removing the header
+    #     num_atoms_after_truncation = len(truncated_lines)
 
-        # Construct the header with the updated number of atoms
-        xyz_str_header = f"{str(num_atoms_after_truncation)}\n\n"
+    #     # Construct the header with the updated number of atoms
+    #     xyz_str_header = f"{str(num_atoms_after_truncation)}\n\n"
 
-        # Override xyz_str with the new header and remaining lines
-        xyz_str = xyz_str_header + "\n".join(truncated_lines)
-        print(f"Truncated XYZ String:\n{xyz_str}")
+    #     # Override xyz_str with the new header and remaining lines
+    #     xyz_str = xyz_str_header + "\n".join(truncated_lines)
+    #     print(f"Truncated XYZ String:\n{xyz_str}")
 
     energy = np.inf
     try:
@@ -236,7 +236,7 @@ def cloud2mol(
         # mol_str = mol.write("mol")
         print(f"mol_str: {mol_str}")
         # rdkit_mol = Chem.MolFromMolBlock(mol_str, removeHs=False, sanitize=sanitize)
-        rdkit_mol = Chem.MolFromMolBlock(mol_str, removeHs=True, sanitize=sanitize)
+        rdkit_mol = Chem.MolFromMolBlock(mol_str, removeHs=False, sanitize=sanitize)
         print(f"RDKit Molecule: {rdkit_mol}")
 
         # Perform a sanity check
@@ -257,12 +257,13 @@ def cloud2mol(
 
             if validate_energy:
                 print(f"got to energy eval")
-                # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol)
-                ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
-                print(f"ff_props: {ff_props}")
-                # ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props)
-                # print(f"ff: {ff}")
-                # energy = ff.CalcEnergy()
+                # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVerbosity=2)
+                # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
+                # print(f"ff_props: {ff_props}")
+                # ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props, ignoreInterfragInteractions=True)
+                ff = AllChem.UFFGetMoleculeForceField(rdkit_mol)
+                print(f"ff: {ff}")
+                energy = ff.CalcEnergy()
                 print(f"Energy: {energy}")
         else:
             print("RDKit molecule creation failed")

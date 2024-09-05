@@ -89,8 +89,8 @@ def score(
     energy_batch = []
     grad_batch = np.zeros(xt_pos.shape)
     for i, (pos, cat) in enumerate(zip(xt_pos, xt_cat)):
-        # rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
-        rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=True)
+        rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
+        # rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=True)
         print(f"rdmol.type: {type(rdmol)}")
         print(f"ob_mol.type: {type(ob_mol)}")
         # ob_mol = "O=C(O)N1[C@@H]2CC[C@H](F)[C@H](NF)[C@@]1(C)[C@](CC2)(C)N"

@@ -1112,15 +1112,16 @@ class ScorePosNet3D(nn.Module):
             print(f"init_ligand_v.requires_grad: {init_ligand_v.requires_grad}")
             print(f"batch_ligand.requires_grad: {batch_ligand.requires_grad}")
 
-            print(f"init_ligand_pos: {init_ligand_pos}")
-            print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
-            print(f"init_ligand_v: {init_ligand_v}")
-            print(f"init_ligand_v.shape: {init_ligand_v.shape}")
-
             ########################
-            # energy_pred, previous_distance, distances, protein_positions, ligand_positions = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, protein_positions, ligand_positions) # x_0_pred is the initial predicted ligand position without injected noise 
-            # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), v0_from_e.to(protein_pos.device), previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
-            energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(init_ligand_pos, init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
+            print(f"pos0_from_e: {pos0_from_e}")
+            print(f"v0_from_e: {v0_from_e}")
+            v0_from_e_int = torch.round(v0_from_e).to(torch.int) # round predicted atom types which are floats to integers
+            print(f"v0_from_e_int: {v0_from_e_int}") # why does this give negative atomic numbers??
+            print(f"init_ligand_v: {init_ligand_v}")
+
+            # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), v0_from_e_int, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
+            energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
+            # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(init_ligand_pos, init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
             print(f"enable energy_predictor: {torch.is_grad_enabled()}")
             # print(f"pos0_from_e: {pos0_from_e}")
             print(f"pos0_from_e.requires_grad: {pos0_from_e.requires_grad}")
@@ -1258,7 +1259,7 @@ class ScorePosNet3D(nn.Module):
         plot_gpu_memory(timestamps, total_memory, reserved_memory, allocated_memory, free_memory)
         plot_gradients_over_time(gradient_times, gradient_list, gradient_after_activation_times, gradient_list_after_activation)
         plot_energies_and_distances(clash_losses, distances, energies, clash_loss_scale=1000)
-        # plot_guidance_weight(timestamps, guidance_weights)
+        plot_guidance_weight(timestamps, guidance_weights)
         # init_ligand_pos = init_ligand_pos + offset[batch_ligand]
         init_ligand_pos = init_ligand_pos
 
@@ -1311,8 +1312,6 @@ def plot_guidance_weight(timesteps, guidance_weights):
         filename (str): Name of the file to save the plot.
     """
     plt.figure(figsize=(10, 6))
-    print(f"timesteps.shape: {len(timesteps)}")
-    print(f"guidance_weights.shape: {len(guidance_weights)}")
     plt.plot(timesteps, guidance_weights, label='Guidance Weight', color='blue')
     plt.xlabel('Timestep')
     plt.ylabel('Guidance Weight')

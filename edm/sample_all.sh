@@ -5,7 +5,7 @@ declare -a steps=(500 250 100 0);
 
 for x in $(seq 1 1); do
   x="5zcu";
-  n_atoms=$(python count_atoms.py dataset/pdbbind/$x/ligand.sdf);
+  n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
   echo "----------";
   echo "Generating ligands for protein ${x}";

@@ -1,10 +1,11 @@
 #!/bin/bash
 
-#for x in $(ls dataset/pdbbind); do
+
 declare -a steps=(500 250 100 0);
 
-for x in $(seq 1 1); do
-  x="5zcu";
+# for x in $(seq 1 1); do
+#   x="5zcu";
+for x in $(ls dataset/pdbbind); do
   n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
   echo "----------";

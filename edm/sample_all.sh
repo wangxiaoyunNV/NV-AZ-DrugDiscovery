@@ -5,9 +5,9 @@ declare -a steps=(0 100 250 500);
 
 dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 
-#for x in $(seq 1 1); do
-#  x="5zcu";
-for x in $(ls dataset/pdbbind); do
+for x in $(seq 1 1); do
+  x="5zcu";
+#for x in $(ls dataset/pdbbind); do
   n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
   echo "----------";
@@ -35,6 +35,14 @@ for x in $(ls dataset/pdbbind); do
       echo " --> Saving pngs";
       python src/utils/plot_mols.py "${dataset_path}/${x}/ligand.sdf" "${out_path}/mols.sdf" "${out_path}/mols.png";
       python src/utils/plot_mols.py "${dataset_path}/${x}/ligand.sdf" "${out_path}/opt_mols.sdf" "${out_path}/opt_mols.png";
+      
+      echo " --> Computing interactions";
+      python compute_interactions.py "${dataset_path}/${x}/protein.pdb" "${out_path}/mols.sdf" "${out_path}/mols_interactions.csv";
+      python compute_interactions.py "${dataset_path}/${x}/protein.pdb" "${out_path}/opt_mols.sdf" "${out_path}/opt_mols_interactions.csv";
+
+      echo " --> Computing docking scores";
+      python compute_docking_scores.py "${dataset_path}/${x}/grid.zip" "${out_path}/mols.sdf" "${out_path}/mols_docking";
+      python compute_docking_scores.py "${dataset_path}/${x}/grid.zip" "${out_path}/opt_mols.sdf" "${out_path}/opt_mols_docking";
       echo " --> Done";
       echo "----------";
     fi;

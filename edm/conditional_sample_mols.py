@@ -195,7 +195,7 @@ def conditioned_sample(
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
 
     
-    for i in tqdm(range(T - 1, -1, -1)):
+    for i in tqdm(range(T - 1, 0, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
@@ -225,13 +225,13 @@ def conditioned_sample(
         guidance_trj.add_step(xt)
 
     # this typically produces better results!
-    # with torch.no_grad():
-    #     x0_hat_pos, x0_hat_cat = denoiser(xt, y, t-1, lig_mask, y_mask)
+    with torch.no_grad():
+        x0_hat_pos, x0_hat_cat = denoiser(xt, y, t-1, lig_mask, y_mask)
 
-    # xt_pos = x0_hat_pos.float()
-    # xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
-    # xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-    # guidance_trj.add_step(xt)
+    xt_pos = x0_hat_pos.float()
+    xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+    xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+    guidance_trj.add_step(xt)
 
     xt[..., :3] = xt[..., :3] + com
     total_time = time() - tin

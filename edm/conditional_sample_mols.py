@@ -114,7 +114,7 @@ class Trajectory:
 
     def add_step(self, xt):
         step = xt.detach().cpu().numpy().copy()
-        step[...,-1] = INV_ATOM_DICT[step[...,-1].astype(np.int32)]
+        step[..., -1] = INV_ATOM_DICT[step[..., -1].astype(np.int32)]
         self.trajectory.append(step)
 
     def save(self, fname):
@@ -176,26 +176,25 @@ def conditioned_sample(
         torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1)).float().to(device)
     )
     xt = torch.cat((xt_pos, xt_cat), dim=-1)
-    
+
     guidance_trj = Trajectory()
     guidance_trj.add_step(xt)
-    
+
     if trj is not None:
         trj = np.load(trj)
         xt = trj[T - start_t]
-        xt[...,3:] = ATOM_DICT[xt[...,3:].astype(np.int32)]
+        xt[..., 3:] = ATOM_DICT[xt[..., 3:].astype(np.int32)]
         xt = torch.tensor(xt).float().to(device)
-        xt_pos = xt[...,:3]
-        xt_cat = xt[...,3:]
+        xt_pos = xt[..., :3]
+        xt_cat = xt[..., 3:]
 
-        guidance_trj.trajectory = [trj for trj in trj[:T-start_t+1]]
+        guidance_trj.trajectory = [trj for trj in trj[: T - start_t + 1]]
         T = start_t
-    
+
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
 
-    
-    for i in tqdm(range(T - 1, 0, -1)):
+    for i in tqdm(range(T - 1, 1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
@@ -221,15 +220,19 @@ def conditioned_sample(
         xt_pos = xt_minus_1_pos.float()
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-        
+
         guidance_trj.add_step(xt)
 
     # this typically produces better results!
     with torch.no_grad():
-        x0_hat_pos, x0_hat_cat = denoiser(xt, y, t-1, lig_mask, y_mask)
+        x0_hat_pos, x0_hat_cat = denoiser(xt, y, t - 1, lig_mask, y_mask)
 
     xt_pos = x0_hat_pos.float()
-    xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+    xt_minus_1_cat = ddpm_cat.sample_diffusion_step(
+            [x0_hat_cat], xt_cat.long(), t-1, lig_mask
+    )
+    xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
+    # xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
     xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
     guidance_trj.add_step(xt)
 
@@ -252,7 +255,6 @@ if __name__ == "__main__":
     parser.add_argument("--x0-guidance", action="store_true", default=False)
     # To load previous trajectories
     parser.add_argument("--xt", type=str, default=None)
-    
 
     args = parser.parse_args()
 
@@ -307,9 +309,7 @@ if __name__ == "__main__":
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1
     np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
-    guidance_trj.save(
-        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trj.npy")
-    )
+    guidance_trj.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trj.npy"))
 
     # np.save(
     #     str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trajectory.npy"),

@@ -8,7 +8,7 @@ RDLogger.DisableLog("rdApp.*")
 def get_protein_ligand_interactions(protein_path, ligands_path):
     interactions = []
     
-    rdkit_protein = Chem.MolFromPDBFile(protein_path, removeHs=False)
+    rdkit_protein = Chem.MolFromPDBFile(protein_path, removeHs=False, sanitize=False)
     protein_mol = plf.Molecule(rdkit_protein)
     ligand_mols = plf.sdf_supplier(ligands_path)
 

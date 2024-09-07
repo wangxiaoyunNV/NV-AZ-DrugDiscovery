@@ -108,6 +108,19 @@ class EnergyGuidance:
         return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
 
 
+class Trajectory:
+    def __init__(self):
+        self.trajectory = []
+
+    def add_step(self, xt):
+        step = xt.detach().cpu().numpy().copy()
+        step[...,-1] = INV_ATOM_DICT[step[...,-1].astype(np.int32)]
+        self.trajectory.append(step)
+
+    def save(self, fname):
+        np.save(fname, self.trajectory)
+
+
 def conditioned_sample(
     denoiser,
     protein,
@@ -120,7 +133,10 @@ def conditioned_sample(
     start_t=100,
     beta=0,
     guidance_on_x0=False,
+    trj_time=0,
+    trj=None,
 ):
+    print(trj)
     tin = time()
 
     num_atoms = denoiser.n_classes
@@ -161,18 +177,27 @@ def conditioned_sample(
         torch.randint(1, num_atoms, size=(n_examples, n_atoms, 1)).float().to(device)
     )
     xt = torch.cat((xt_pos, xt_cat), dim=-1)
-    lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
+    
+    guidance_trj = Trajectory()
+    guidance_trj.add_step(xt)
+    
+    if trj is not None:
+        xt = np.load(trj)[trj_time]
+        xt[...,3:] = ATOM_DICT[xt[...,3:].astype(np.int32)]
+        xt = torch.tensor(xt).float().to(device)
+        xt_pos = xt[...,:3]
+        xt_cat = xt[...,3:]
+        T = trj_time
+        guidance_trj.trajectory = [trj for trj in np.load(trj)[:trj_time+1]]
+        
 
+    lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
 
-    xt_before_eg = None
-
-    for i in tqdm(range(T - 1, 0, -1)):
+    
+    for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
-            if xt_before_eg is None:
-                xt_before_eg = xt.detach().clone()
-
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
                 xt, lig_mask, y, y_mask, t
             )
@@ -196,48 +221,21 @@ def conditioned_sample(
         xt_pos = xt_minus_1_pos.float()
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+        
+        guidance_trj.add_step(xt)
 
     # this typically produces better results!
-    with torch.no_grad():
-        x0_hat_pos, x0_hat_cat = denoiser(xt, y, t-1, lig_mask, y_mask)
+    # with torch.no_grad():
+    #     x0_hat_pos, x0_hat_cat = denoiser(xt, y, t-1, lig_mask, y_mask)
 
-    xt_pos = x0_hat_pos.float()
-    xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
-    xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+    # xt_pos = x0_hat_pos.float()
+    # xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
+    # xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
+    # guidance_trj.add_step(xt)
 
     xt[..., :3] = xt[..., :3] + com
     total_time = time() - tin
-
-    if xt_before_eg is not None:
-        xt_pos = xt_before_eg[..., :3]
-        xt_cat = xt_before_eg[..., 3:]
-        for i in tqdm(range(start_t - 1, 0, -1)):
-            t = torch.from_numpy(np.array([i])).to(device)
-            with torch.no_grad():
-                x0_hat_pos, x0_hat_cat = denoiser(xt_before_eg, y, t, lig_mask, y_mask)
-
-            xt_minus_1_pos = ddpm_con.sample_diffusion_step(
-                x0_hat_pos, xt_pos, t, lig_mask, deterministic=True
-            )
-            xt_minus_1_cat = ddpm_cat.sample_diffusion_step(
-                [x0_hat_cat], xt_cat.long(), t, lig_mask
-            )
-            xt_pos = xt_minus_1_pos.float()
-            xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
-            xt_before_eg = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-
-        with torch.no_grad():
-            x0_hat_pos, x0_hat_cat = denoiser(xt_before_eg, y, t-1, lig_mask, y_mask)
-
-        xt_pos = x0_hat_pos.float()
-        xt_cat = x0_hat_cat.argmax(axis=-1, keepdims=True)
-        xt_before_eg = torch.cat((xt_pos, xt_cat.float()), dim=-1)
-
-        xt_before_eg[..., :3] = xt_before_eg[..., :3] + com
-
-        return xt.cpu().numpy(), xt_before_eg.cpu().numpy(), total_time
-    else:
-        return xt.cpu().numpy(), xt.cpu().numpy(), total_time
+    return xt.cpu().numpy(), guidance_trj, total_time
 
 
 if __name__ == "__main__":
@@ -250,8 +248,12 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--output-dir", type=str, default=None)
     parser.add_argument("--beta", type=float, default=0)
-    parser.add_argument("--start_t", type=int, default=0)
+    parser.add_argument("--guidance-time", type=int, default=0)
     parser.add_argument("--x0-guidance", action="store_true", default=False)
+    # To load previous trajectories
+    parser.add_argument("--xt-time", type=int, default=0)
+    parser.add_argument("--xt", type=str, default=None)
+    
 
     args = parser.parse_args()
 
@@ -284,7 +286,7 @@ if __name__ == "__main__":
     if args.x0_guidance:
         print("Using guidance on x0")
 
-    samples, samples_no_guidance, ts = conditioned_sample(
+    samples, guidance_trj, ts = conditioned_sample(
         model,
         args.protein,
         ddpm_con,
@@ -293,24 +295,22 @@ if __name__ == "__main__":
         n_mols,
         n_atoms,
         device,
-        args.start_t,
+        args.guidance_time,
         args.beta,
         guidance_on_x0=args.x0_guidance,
+        trj_time=args.xt_time,
+        trj=args.xt,
     )
 
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
-    samples_no_guidance[..., 3] = INV_ATOM_DICT[
-        samples_no_guidance[..., 3].astype(np.int32)
-    ]
 
     out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
     fn_count = 0
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1
     np.save(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy"), samples)
-    np.save(
-        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_no_guidance.npy"),
-        samples_no_guidance,
+    guidance_trj.save(
+        str(out_dir / f"{out_fn_prefix}_{fn_count:03d}_trj.npy")
     )
 
     # np.save(

@@ -92,9 +92,11 @@ def merge_protein_ligands(protein, ligand, add_ligand_hs=False, th=5.0, verbose=
     for atom in ob.OBMolAtomIter(lprotein):
         if atom.HighestBondOrder() < 1:
             if atom.GetId() in ligand_hs_protein_ids:
-                print("WARNING! Isolated hs in the ligand")
+                if verbose:
+                    print("WARNING! Isolated hs in the ligand")
             elif atom.GetId() in ligand_non_hs_protein_ids:
-                print("WARNING! Isolated atom in theligand")
+                if verbose:
+                    print("WARNING! Isolated atom in theligand")
             else:
                 to_remove.append(atom)
     for atom in to_remove:
@@ -147,7 +149,7 @@ if __name__ == "__main__":
         )
         # opt_pocket_ligand = optimize(pocket_ligand, ligand_hs_ids, verbose=True)
         opt_pocket_ligand = optimize(
-            pocket_ligand, ligand_hs_ids + ligand_non_hs_ids, verbose=True
+            pocket_ligand, ligand_hs_ids + ligand_non_hs_ids, verbose=False
         )
 
         opt_ligand = extract_ligand(

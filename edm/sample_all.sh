@@ -5,9 +5,9 @@ declare -a steps=(0 100 250 500);
 
 dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 
-for x in $(seq 1 1); do
-  x="5zcu";
-#for x in $(ls dataset/pdbbind); do
+#for x in $(seq 1 1); do
+#  x="5zcu";
+for x in $(ls dataset/pdbbind); do
   n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
   echo "----------";

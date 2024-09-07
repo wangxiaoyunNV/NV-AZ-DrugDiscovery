@@ -133,7 +133,6 @@ def conditioned_sample(
     start_t=100,
     beta=0,
     guidance_on_x0=False,
-    trj_time=0,
     trj=None,
 ):
     print(trj)
@@ -182,15 +181,16 @@ def conditioned_sample(
     guidance_trj.add_step(xt)
     
     if trj is not None:
-        xt = np.load(trj)[trj_time]
+        trj = np.load(trj)
+        xt = trj[T - start_t]
         xt[...,3:] = ATOM_DICT[xt[...,3:].astype(np.int32)]
         xt = torch.tensor(xt).float().to(device)
         xt_pos = xt[...,:3]
         xt_cat = xt[...,3:]
-        T = trj_time
-        guidance_trj.trajectory = [trj for trj in np.load(trj)[:trj_time+1]]
-        
 
+        guidance_trj.trajectory = [trj for trj in trj[:T-start_t+1]]
+        T = start_t
+    
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
 
@@ -251,7 +251,6 @@ if __name__ == "__main__":
     parser.add_argument("--guidance-time", type=int, default=0)
     parser.add_argument("--x0-guidance", action="store_true", default=False)
     # To load previous trajectories
-    parser.add_argument("--xt-time", type=int, default=0)
     parser.add_argument("--xt", type=str, default=None)
     
 
@@ -298,7 +297,6 @@ if __name__ == "__main__":
         args.guidance_time,
         args.beta,
         guidance_on_x0=args.x0_guidance,
-        trj_time=args.xt_time,
         trj=args.xt,
     )
 

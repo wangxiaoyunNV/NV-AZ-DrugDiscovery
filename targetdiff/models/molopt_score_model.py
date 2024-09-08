@@ -1060,16 +1060,30 @@ class ScorePosNet3D(nn.Module):
             # print(f"init_ligand_v.requires_grad: {init_ligand_v.requires_grad}")
             # print(f"batch_ligand.requires_grad: {batch_ligand.requires_grad}")
 
-            preds = self(
-                protein_pos=protein_pos,
-                protein_v=protein_v,
-                batch_protein=batch_protein,
+            mode = "forcefields"
+            if(mode == "vanDerWaals"):
+                preds = self(
+                    protein_pos=protein_pos,
+                    protein_v=protein_v,
+                    batch_protein=batch_protein,
 
-                init_ligand_pos=init_ligand_pos,
-                init_ligand_v=init_ligand_v,
-                batch_ligand=batch_ligand,
-                time_step=t
-            )
+                    init_ligand_pos=init_ligand_pos,
+                    init_ligand_v=init_ligand_v,
+                    batch_ligand=batch_ligand,
+                    time_step=t
+                )
+            elif(mode == "forcefields"):
+                with torch.no_grad():
+                    preds = self(
+                        protein_pos=protein_pos,
+                        protein_v=protein_v,
+                        batch_protein=batch_protein,
+
+                        init_ligand_pos=init_ligand_pos,
+                        init_ligand_v=init_ligand_v,
+                        batch_ligand=batch_ligand,
+                        time_step=t
+                    )
             
             # for key, tensor in preds.items():
             #     requires_grad_status = tensor.requires_grad
@@ -1125,7 +1139,7 @@ class ScorePosNet3D(nn.Module):
             print(f"v0_from_e_int: {v0_from_e_int}") # why does this give negative atomic numbers??
             print(f"init_ligand_v: {init_ligand_v}")
             
-            mode = "forcefields"
+#################################
             if(mode == "vanDerWaals"):
                 # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), v0_from_e_int, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
                 energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
@@ -1174,15 +1188,6 @@ class ScorePosNet3D(nn.Module):
                     'init_ligand_v': init_ligand_v,
                     'batch_ligand': batch_ligand
                 }
-
-                protein_pos = protein_pos.detach().cpu()
-                protein_v = protein_v.detach().cpu()
-                batch_protein = batch_protein.detach().cpu()
-                init_ligand_pos = init_ligand_pos.detach().cpu()
-                init_ligand_v = init_ligand_v.detach().cpu()
-                batch_ligand = batch_ligand.detach().cpu()
-                del protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand
-                torch.cuda.empty_cache()
 
                 energy_grads = {}
                 # Print gradients of tensors in x_t after backward pass and store them in the dictionary
@@ -1234,8 +1239,7 @@ class ScorePosNet3D(nn.Module):
 
             elif(mode == "forcefields"):
                 # print("running force fields")
-                # # with torch.no_grad():
-                #     # energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e.to(protein_pos.device), init_ligand_v)
+                # energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e.to(protein_pos.device), init_ligand_v)
                 # # Generate grad_batch with the same shape as init_ligand_pos
                 # grad_batch = torch.randn(*init_ligand_pos.shape) * 1000
                 # print("calculated FF")
@@ -1253,7 +1257,20 @@ class ScorePosNet3D(nn.Module):
                 # torch.cuda.empty_cache()
                 # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
                 # energy_pred.backward()
-                # energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v)
+                energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v)
+                print(f"energy_batch: {energy_batch}")
+                print(f"grad_batch: {grad_batch}")
+                print(f"init_ligand_pos before: {init_ligand_pos}")
+                ligand_pos_next = ligand_pos_next.to(protein_pos.device)
+                grad_batch = grad_batch.to(protein_pos.device)
+                updated_ligand_pos = ligand_pos_next - grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True))
+                print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
+                print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
+                updated_ligand_pos = updated_ligand_pos.squeeze(0)
+                print(f"updated_ligand_pos.shape after: {updated_ligand_pos.shape}")
+                # updated_ligand_pos = ligand_pos_next -  grad_batch.detach() / (1.0 + torch.linalg.norm(grad_batch.detach(), axis=-1, keepdims=True))
+                init_ligand_pos = updated_ligand_pos 
+                print(f"init_ligand_pos after: {init_ligand_pos}")
                 # energy_batch.backward()
                 # init_ligand_pos.backward()
                 # init_ligand_pos = init_ligand_pos.detach()
@@ -1275,10 +1292,6 @@ class ScorePosNet3D(nn.Module):
                 vt_pred_traj.append(log_model_prob.cpu())
                 init_ligand_v = ligand_v_next
             #############################
-
-            t = t.detach()
-            del t
-            torch.cuda.empty_cache()
 
             # Save trajectories to JSON file
             trajectory_data = {
@@ -1315,6 +1328,10 @@ class ScorePosNet3D(nn.Module):
             torch.cuda.empty_cache()
             import gc
             gc.collect()
+
+            t = t.detach()
+            del t
+            torch.cuda.empty_cache()
 ###################            
             
             # assert(False)
@@ -1444,6 +1461,7 @@ def compute_radius(positions):
 def plot_sphere(center, radius, num_points=5):
     """
     Create a sphere in 3D space.
+
 
     :param center: The center of the sphere (x, y, z).
     :param radius: The radius of the sphere.

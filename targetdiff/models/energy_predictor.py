@@ -130,42 +130,6 @@ class energyPredictor(torch.nn.Module):
                     loss_clash = compute_batch_clash_loss(
                         self.protein_pos, ori_x0, self.batch_protein, self.batch_ligand,
                         sigma=drift['sigma'], surface_ct=drift['gamma'])
-###############################
-                    # # init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0).float()
-                    # init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0)
-                    # print(f"ori_x0: Value = {ori_x0}, Type = {type(ori_x0)}, Shape = {ori_x0.shape} ")
-                    # print(f"init_ligand_v: Value = {init_ligand_v}, Type = {type(init_ligand_v)}, Shape = {init_ligand_v.shape}")
-
-                    # print(f"ligand_pos after centering: {init_ligand_pos}")
-                    # # print(f"ligand_v: {ligand_v}")
-
-                    # '''
-                    # format:
-                    # position tensor: [batch_size, num_atoms, 3]
-                    # atom type tensor: [batch_size, num_atoms]
-                    # '''
-                    # # energy_batch, grad_batch = forcefield.score( # inputs are position and atom types for an ENTIRE BATCH of ligand molecules, output is energy for the ENTIRE BATCH
-                    # #     ori_x0, init_ligand_v, require_grad=True
-                    # # )
-
-                    # print(f"type ori_x0: {type(ori_x0)}")
-                    # print(f"init_ligand_v: {type(init_ligand_v)}")
-                    # energy_batch, grad_batch = forcefield.score(
-                    #     ori_x0.unsqueeze(0),           # Add batch dimension to ori_x0
-                    #     init_ligand_v,     # Add batch dimension to init_ligand_v
-                    #     require_grad=True
-                    # )
-
-                    # print(f"energy_batch: {energy_batch}")
-                    # print(f"grad_batch: {grad_batch}")
-                    # print(f"energy_batch.requires_grad: {energy_batch.requires_grad}")
-                    # loss_clash = torch.nanmean(energy_batch)
-                    # print(f"loss_clash.requires_grad: {loss_clash.requires_grad}")
-                    # print(f"mean clash_loss: {loss_clash}")
-                    # #  not sure what to do with grad_batch yet?????
-
-                    # # assert(False)
-####################################                    
                     # loss_clash = clash_loss_coeff * loss_clash
 ####################################
                     ligand_center_mean = scatter_mean(init_ligand_pos, self.batch_ligand, dim=0)
@@ -192,8 +156,8 @@ class energyPredictor(torch.nn.Module):
                     # distance_penalty = tradeoff_coeff * (distance_magnitude) ** 2
                     distance_penalty = 0.05 * (distance_magnitude) ** 2
                     # distance_penalty = 20 * (distance_magnitude) ** 2
-                    # energy = loss_clash + distance_penalty
-                    energy = loss_clash
+                    energy = loss_clash + distance_penalty
+                    # energy = loss_clash
                     distance_penalty = distance_penalty.detach()
 
                     print(f"distance vector: {distance_vector}")

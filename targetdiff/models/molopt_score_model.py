@@ -968,7 +968,7 @@ class ScorePosNet3D(nn.Module):
     
     def sample_diffusion_with_energy(self, protein_pos, protein_v, batch_protein,
                         init_ligand_pos, init_ligand_v, batch_ligand, guidance_weight, energy_predictor, tradeoff_coeff, clash_loss_coeff,
-                        num_steps=None, center_pos_mode=None, pos_only=False, activate_energy_time=100):
+                        num_steps=None, center_pos_mode=None, pos_only=False, activate_energy_time=1000):
 
         gradient_list = []
         gradient_list_after_activation = []
@@ -1089,6 +1089,12 @@ class ScorePosNet3D(nn.Module):
             else:
                 raise ValueError
             
+            #################
+            for pred in preds:
+                preds[pred] = preds[pred].detach()
+            del preds
+            torch.cuda.empty_cache()
+            #################
             print(f"enable pos0_from_e: {torch.is_grad_enabled()}")
 
             # pos0_from_e.sum().backward()
@@ -1119,7 +1125,7 @@ class ScorePosNet3D(nn.Module):
             print(f"v0_from_e_int: {v0_from_e_int}") # why does this give negative atomic numbers??
             print(f"init_ligand_v: {init_ligand_v}")
             
-            mode = "vanDerWaals"
+            mode = "forcefields"
             if(mode == "vanDerWaals"):
                 # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), v0_from_e_int, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
                 energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
@@ -1169,6 +1175,15 @@ class ScorePosNet3D(nn.Module):
                     'batch_ligand': batch_ligand
                 }
 
+                protein_pos = protein_pos.detach().cpu()
+                protein_v = protein_v.detach().cpu()
+                batch_protein = batch_protein.detach().cpu()
+                init_ligand_pos = init_ligand_pos.detach().cpu()
+                init_ligand_v = init_ligand_v.detach().cpu()
+                batch_ligand = batch_ligand.detach().cpu()
+                del protein_pos, protein_v, batch_protein, init_ligand_pos, init_ligand_v, batch_ligand
+                torch.cuda.empty_cache()
+
                 energy_grads = {}
                 # Print gradients of tensors in x_t after backward pass and store them in the dictionary
                 print("\nGradients of tensors in x_t after backward pass:")
@@ -1190,32 +1205,32 @@ class ScorePosNet3D(nn.Module):
                     gradient_list.append(init_ligand_pos.grad)
 
                 # if init_ligand_pos.grad is not None and i < activate_energy_time:
-                if init_ligand_pos.grad is not None:
-                    print(f"activate_energy_time: {activate_energy_time}")
-                    gradient_after_activation_times.append(i)
-                    gradient_list_after_activation.append(init_ligand_pos.grad)
-                    # Compute the new position without performing in-place operations
-                    print(f"init_ligand_pos.grad before reset: {init_ligand_pos.grad}") # This should now be safe
-                    updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad.detach()
-                    # Optionally, you might want to ensure the tensor is of the same shape or requires other adjustments
-                    # init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
-                    print("zeroing grad...")
-                    init_ligand_pos.grad = None
-                    init_ligand_pos = updated_ligand_pos
+                # if init_ligand_pos.grad is not None:
+                #     print(f"activate_energy_time: {activate_energy_time}")
+                #     gradient_after_activation_times.append(i)
+                #     gradient_list_after_activation.append(init_ligand_pos.grad)
+                #     # Compute the new position without performing in-place operations
+                #     print(f"init_ligand_pos.grad before reset: {init_ligand_pos.grad}") # This should now be safe
+                #     updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad.detach()
+                #     # Optionally, you might want to ensure the tensor is of the same shape or requires other adjustments
+                #     # init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
+                #     print("zeroing grad...")
+                #     init_ligand_pos.grad = None
+                #     init_ligand_pos = updated_ligand_pos
 
-                    # energy_pred.zero_grad()
-                    print(f"at time: {i}") 
-                    print(f"guidance weight: {guidance_weight}")
-                    # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
-                    print(f"init_ligand_pos.grad after reset: {init_ligand_pos.grad}") # This should now be safe
+                #     # energy_pred.zero_grad()
+                #     print(f"at time: {i}") 
+                #     print(f"guidance weight: {guidance_weight}")
+                #     # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
+                #     print(f"init_ligand_pos.grad after reset: {init_ligand_pos.grad}") # This should now be safe
 
-                    init_ligand_pos = init_ligand_pos.detach() ### --> this completely detaches it from the computation graph and gradient is set to true again on the next iteration
-                else:
+                #     init_ligand_pos = init_ligand_pos.detach() ### --> this completely detaches it from the computation graph and gradient is set to true again on the next iteration
+                # else:
                     # Handle the case where init_ligand_pos.grad is None
                     # For example, you might want to skip the update or set a default behavior
-                    print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
+                print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
                     # Optionally, you can set init_ligand_pos to ligand_pos_next if no gradient is available
-                    init_ligand_pos = ligand_pos_next.detach()
+                init_ligand_pos = ligand_pos_next.detach()
 
             elif(mode == "forcefields"):
                 # print("running force fields")
@@ -1236,8 +1251,17 @@ class ScorePosNet3D(nn.Module):
                 # print("done with first iteration")
                 # # del energy_batch, grad_batch
                 # torch.cuda.empty_cache()
-                init_ligand_pos = ligand_pos_next.detach()
-                continue
+                # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
+                # energy_pred.backward()
+                # energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v)
+                # energy_batch.backward()
+                # init_ligand_pos.backward()
+                # init_ligand_pos = init_ligand_pos.detach()
+                # del init_ligand_pos
+                torch.cuda.empty_cache()
+                # grad_batch[0][0][0].backward()
+                # energy_batch = energy_batch.detach()
+                # init_ligand_pos = ligand_pos_next.detach()
 
             #############################
             if not pos_only:
@@ -1251,6 +1275,10 @@ class ScorePosNet3D(nn.Module):
                 vt_pred_traj.append(log_model_prob.cpu())
                 init_ligand_v = ligand_v_next
             #############################
+
+            t = t.detach()
+            del t
+            torch.cuda.empty_cache()
 
             # Save trajectories to JSON file
             trajectory_data = {
@@ -1276,8 +1304,18 @@ class ScorePosNet3D(nn.Module):
 #########################            
             ori_ligand_pos = init_ligand_pos 
             # ori_ligand_pos = init_ligand_pos + offset[batch_ligand]
-            pos_traj.append(ori_ligand_pos.cpu())
-            v_traj.append(init_ligand_v.cpu())
+            # pos_traj.append(ori_ligand_pos.cpu())
+            pos_traj.append(ori_ligand_pos.detach().cpu())
+            # v_traj.append(init_ligand_v.cpu())
+            v_traj.append(init_ligand_v.detach().cpu())
+
+###################
+            # energy_grads = energy_grads.detach()
+            # del ori_ligand_pos, ligand_v_next, log_ligand_v_recon, log_ligand_v, updated_ligand_pos, energy_grads
+            torch.cuda.empty_cache()
+            import gc
+            gc.collect()
+###################            
             
             # assert(False)
 

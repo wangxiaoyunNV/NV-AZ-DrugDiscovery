@@ -61,29 +61,25 @@ class energyPredictor(torch.nn.Module):
             raise NotImplementedError
         return protein_pos, ligand_pos, offset
 
-    def calcFF(self, init_ligand_pos, init_ligand_v):
+    def calcFF(self, init_ligand_pos, init_ligand_v, distances, clash_losses, energies):
+        print(f"ligand_pos before centering: {init_ligand_pos}")
+        protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, init_ligand_pos, self.batch_protein, self.batch_ligand)
+        
+        xt = init_ligand_pos  # Skip updating gradients
+        ori_x0 = xt + offset[self.batch_ligand]  # Original ligand position
+    
+        init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0)
+        print(f"ori_x0: Value = {ori_x0}, Type = {type(ori_x0)}, Shape = {ori_x0.shape} ")
+        print(f"init_ligand_v: Value = {init_ligand_v}, Type = {type(init_ligand_v)}, Shape = {init_ligand_v.shape}")
+
+        print(f"ligand_pos after centering: {init_ligand_pos}")
+
         if self.energy_drift_opt is not None:
             for drift in self.energy_drift_opt:
                 if drift['type'] == 'clash':
                     num_drifts = sum(1 for drift in self.energy_drift_opt if drift['type'] == 'clash')
                     print(f"Number of drifts: {num_drifts}")
                     print(f"drift: {drift}")
-                    print(f"ligand_pos before centering: {init_ligand_pos}")
-                    # Center pos
-                    # protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, x_0_pred, self.batch_protein, self.batch_ligand)
-                    protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, init_ligand_pos, self.batch_protein, self.batch_ligand)
-                    
-                    xt = init_ligand_pos  # Skip updating gradients
-                    ori_x0 = xt + offset[self.batch_ligand]  # Original ligand position
-                
-                    # init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0).float()
-                    init_ligand_v = torch.unsqueeze(init_ligand_v, dim=-1).unsqueeze(0)
-                    print(f"ori_x0: Value = {ori_x0}, Type = {type(ori_x0)}, Shape = {ori_x0.shape} ")
-                    print(f"init_ligand_v: Value = {init_ligand_v}, Type = {type(init_ligand_v)}, Shape = {init_ligand_v.shape}")
-
-                    print(f"ligand_pos after centering: {init_ligand_pos}")
-                    # print(f"ligand_v: {ligand_v}")
-
                     '''
                     format:
                     position tensor: [batch_size, num_atoms, 3]
@@ -107,7 +103,27 @@ class energyPredictor(torch.nn.Module):
                     loss_clash = torch.nanmean(energy_batch)
                     print(f"loss_clash.requires_grad: {loss_clash.requires_grad}")
                     print(f"mean clash_loss: {loss_clash}")
-                    #  not sure what to do with grad_batch yet?????
+                    
+####################################
+                    ligand_center_mean = scatter_mean(init_ligand_pos, self.batch_ligand, dim=0)
+                    # protein_center_mean = scatter_mean(self.protein_pos, self.batch_protein, dim=0)
+                    distance_mean = ligand_center_mean.norm(dim=1).mean() # since protein center is known to always be fixed at 0, we take the norm which measures the distance between ligand_center to 0 to find distance between ligand and protein centers
+                    distance_vector = distance_mean
+                    protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
+                    ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
+                    # distance_vector = ligand_center - protein_center  # Vector difference
+                    
+                    distances.append(distance_vector.tolist())  # Append as list for easy viewing
+                    clash_losses.append(loss_clash.item())
+                    # energies.append(energy.item())
+
+##############################
+
+            # Plot distance vectors and clash losses
+            plot_clash_loss_and_distances(clash_losses, distances)
+            print("plotting...")
+
+            # self.plot_energies_and_distances(clash_losses, distances, energies)
 
         return energy_batch, grad_batch
 

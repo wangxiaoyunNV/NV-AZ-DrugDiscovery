@@ -1209,76 +1209,62 @@ class ScorePosNet3D(nn.Module):
                     gradient_times.append(i)
                     gradient_list.append(init_ligand_pos.grad)
 
-                # if init_ligand_pos.grad is not None and i < activate_energy_time:
+                if init_ligand_pos.grad is not None and i < activate_energy_time:
                 # if init_ligand_pos.grad is not None:
-                #     print(f"activate_energy_time: {activate_energy_time}")
-                #     gradient_after_activation_times.append(i)
-                #     gradient_list_after_activation.append(init_ligand_pos.grad)
-                #     # Compute the new position without performing in-place operations
-                #     print(f"init_ligand_pos.grad before reset: {init_ligand_pos.grad}") # This should now be safe
-                #     updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad.detach()
-                #     # Optionally, you might want to ensure the tensor is of the same shape or requires other adjustments
-                #     # init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
-                #     print("zeroing grad...")
-                #     init_ligand_pos.grad = None
-                #     init_ligand_pos = updated_ligand_pos
+                    print(f"activate_energy_time: {activate_energy_time}")
+                    gradient_after_activation_times.append(i)
+                    gradient_list_after_activation.append(init_ligand_pos.grad)
+                    # Compute the new position without performing in-place operations
+                    print(f"init_ligand_pos.grad before reset: {init_ligand_pos.grad}") # This should now be safe
+                    updated_ligand_pos = ligand_pos_next - guidance_weight * init_ligand_pos.grad.detach()
+                    # Optionally, you might want to ensure the tensor is of the same shape or requires other adjustments
+                    # init_ligand_pos = updated_ligand_pos.clone().detach().requires_grad_(True)
+                    print("zeroing grad...")
+                    init_ligand_pos.grad = None
+                    init_ligand_pos = updated_ligand_pos
 
-                #     # energy_pred.zero_grad()
-                #     print(f"at time: {i}") 
-                #     print(f"guidance weight: {guidance_weight}")
-                #     # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
-                #     print(f"init_ligand_pos.grad after reset: {init_ligand_pos.grad}") # This should now be safe
+                    # energy_pred.zero_grad()
+                    print(f"at time: {i}") 
+                    print(f"guidance weight: {guidance_weight}")
+                    # print(f"subtract {guidance_weight * init_ligand_pos.grad}")
+                    print(f"init_ligand_pos.grad after reset: {init_ligand_pos.grad}") # This should now be safe
 
-                #     init_ligand_pos = init_ligand_pos.detach() ### --> this completely detaches it from the computation graph and gradient is set to true again on the next iteration
-                # else:
+                    init_ligand_pos = init_ligand_pos.detach() ### --> this completely detaches it from the computation graph and gradient is set to true again on the next iteration
+                else:
                     # Handle the case where init_ligand_pos.grad is None
                     # For example, you might want to skip the update or set a default behavior
-                print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
+                    print(f"Warning: init_ligand_pos.grad is None, skipping update in step {i}.")
                     # Optionally, you can set init_ligand_pos to ligand_pos_next if no gradient is available
-                init_ligand_pos = ligand_pos_next.detach()
+                    init_ligand_pos = ligand_pos_next.detach()
 
             elif(mode == "forcefields"):
-                # print("running force fields")
-                # energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e.to(protein_pos.device), init_ligand_v)
-                # # Generate grad_batch with the same shape as init_ligand_pos
-                # grad_batch = torch.randn(*init_ligand_pos.shape) * 1000
-                # print("calculated FF")
-                # grad_batch = grad_batch.to(ligand_pos_next.device)
-                # print(f"init_ligand_pos before: {init_ligand_pos}")
-                # updated_ligand_pos = ligand_pos_next -  grad_batch.detach() / (1.0 + torch.linalg.norm(grad_batch.detach(), axis=-1, keepdims=True))
-                # # Remove the batch dimension
-                # updated_ligand_pos = updated_ligand_pos.squeeze(0)
-                # init_ligand_pos.grad = None
-                # init_ligand_pos = updated_ligand_pos 
-                # init_ligand_pos = init_ligand_pos.detach()
-                # print(f"init_ligand_pos after: {init_ligand_pos}")
-                # print("done with first iteration")
-                # # del energy_batch, grad_batch
-                # torch.cuda.empty_cache()
-                # energy_pred, energies, previous_distance_vector, distances, protein_positions, ligand_positions, protein_centers, ligand_centers = energy_predictor.vanDerWaals(pos0_from_e.to(protein_pos.device), init_ligand_v, previous_distance_vector, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers, tradeoff_coeff, clash_loss_coeff) # x_0_pred is the initial predicted ligand position without injected noise 
-                # energy_pred.backward()
-                energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v)
+                print("running force fields")
+                energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v, distances, clash_losses, energies)
+##############################
+                if not energy_batch and not grad_batch:
+                    print("Both energy_batch and grad_batch are empty.")
+                    # then don't call flatten on tensor
+##############################
                 print(f"energy_batch: {energy_batch}")
                 print(f"grad_batch: {grad_batch}")
                 print(f"init_ligand_pos before: {init_ligand_pos}")
+                if grad_batch is not None:
+                    print(f"saving ff gradients")
+                    gradient_times.append(i)
+                    gradient_list.append(grad_batch)
+                # move to device
                 ligand_pos_next = ligand_pos_next.to(protein_pos.device)
                 grad_batch = grad_batch.to(protein_pos.device)
+                # update ligand pos
                 updated_ligand_pos = ligand_pos_next - grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True))
                 print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
                 print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
                 updated_ligand_pos = updated_ligand_pos.squeeze(0)
                 print(f"updated_ligand_pos.shape after: {updated_ligand_pos.shape}")
-                # updated_ligand_pos = ligand_pos_next -  grad_batch.detach() / (1.0 + torch.linalg.norm(grad_batch.detach(), axis=-1, keepdims=True))
+
                 init_ligand_pos = updated_ligand_pos 
                 print(f"init_ligand_pos after: {init_ligand_pos}")
-                # energy_batch.backward()
-                # init_ligand_pos.backward()
-                # init_ligand_pos = init_ligand_pos.detach()
-                # del init_ligand_pos
                 torch.cuda.empty_cache()
-                # grad_batch[0][0][0].backward()
-                # energy_batch = energy_batch.detach()
-                # init_ligand_pos = ligand_pos_next.detach()
 
             #############################
             if not pos_only:

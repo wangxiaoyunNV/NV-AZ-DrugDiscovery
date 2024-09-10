@@ -257,7 +257,7 @@ def cloud2mol(
 
             if validate_energy:
                 print(f"got to energy eval")
-                # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVerbosity=2)
+                # Chem.GetSSSR(rdkit_mol) # finds rings and caches where those rings are in the ligand, if the rings are not initialized / cached, RDKit forcefield function complains
                 # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
                 # print(f"ff_props: {ff_props}")
                 # ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props, ignoreInterfragInteractions=True)

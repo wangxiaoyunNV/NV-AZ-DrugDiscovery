@@ -84,8 +84,8 @@ def plot_gradients_over_time(gradient_times, gradient_list, gradient_after_activ
     gradient_list_after_activation (list): List of gradient tensors after activation.
     """
     # Convert gradients to CPU and numpy if needed
-    gradients_cpu = [g.cpu().numpy() if isinstance(g, torch.Tensor) else g for g in gradient_list]
-    gradients_after_activation_cpu = [g.cpu().numpy() if isinstance(g, torch.Tensor) else g for g in gradient_list_after_activation]
+    gradients_cpu = [g.detach().cpu().numpy() if isinstance(g, torch.Tensor) else g for g in gradient_list]
+    gradients_after_activation_cpu = [g.detach().cpu().numpy() if isinstance(g, torch.Tensor) else g for g in gradient_list_after_activation]
 
     # Compute the norm for each gradient tensor
     gradients_norm = [np.linalg.norm(g.flatten()) for g in gradients_cpu]
@@ -1239,12 +1239,7 @@ class ScorePosNet3D(nn.Module):
 
             elif(mode == "forcefields"):
                 print("running force fields")
-                energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v, distances, clash_losses, energies)
-##############################
-                if not energy_batch and not grad_batch:
-                    print("Both energy_batch and grad_batch are empty.")
-                    # then don't call flatten on tensor
-##############################
+                energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers)
                 print(f"energy_batch: {energy_batch}")
                 print(f"grad_batch: {grad_batch}")
                 print(f"init_ligand_pos before: {init_ligand_pos}")
@@ -1252,20 +1247,25 @@ class ScorePosNet3D(nn.Module):
                     print(f"saving ff gradients")
                     gradient_times.append(i)
                     gradient_list.append(grad_batch)
-                # move to device
-                ligand_pos_next = ligand_pos_next.to(protein_pos.device)
-                grad_batch = grad_batch.to(protein_pos.device)
-                # update ligand pos
-                updated_ligand_pos = ligand_pos_next - grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True))
-                print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
-                print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
-                updated_ligand_pos = updated_ligand_pos.squeeze(0)
-                print(f"updated_ligand_pos.shape after: {updated_ligand_pos.shape}")
 
-                init_ligand_pos = updated_ligand_pos 
-                print(f"init_ligand_pos after: {init_ligand_pos}")
-                torch.cuda.empty_cache()
+                print(f"guidance weight: {guidance_weight}")
+                print(f"current time: {i}, activate_energy_time: {activate_energy_time}")
+                if grad_batch is not None and i < activate_energy_time:
+                    # move to device
+                    ligand_pos_next = ligand_pos_next.to(protein_pos.device)
+                    grad_batch = grad_batch.to(protein_pos.device)
+                    # update ligand pos
+                    updated_ligand_pos = ligand_pos_next - guidance_weight * (grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)))
+                    print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
+                    print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
+                    updated_ligand_pos = updated_ligand_pos.squeeze(0)
+                    print(f"updated_ligand_pos.shape after: {updated_ligand_pos.shape}")
 
+                    init_ligand_pos = updated_ligand_pos 
+                    print(f"init_ligand_pos after: {init_ligand_pos}")
+                else:
+                    print(f"no energy update")
+                    init_ligand_pos = ligand_pos_next.detach()
             #############################
             if not pos_only:
                 print("got to not pos_only")

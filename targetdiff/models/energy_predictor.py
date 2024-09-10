@@ -23,6 +23,7 @@ import webbrowser
 import json
 
 from guidance_plugins import forcefield
+from guidance_plugins import conditional_forcefield
 
 class energyPredictor(torch.nn.Module):
     def __init__(self, config, protein_pos, batch_protein, batch_ligand, energy_drift_opt):
@@ -61,7 +62,7 @@ class energyPredictor(torch.nn.Module):
             raise NotImplementedError
         return protein_pos, ligand_pos, offset
 
-    def calcFF(self, init_ligand_pos, init_ligand_v, distances, clash_losses, energies):
+    def calcFF(self, init_ligand_pos, init_ligand_v, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers):
         print(f"ligand_pos before centering: {init_ligand_pos}")
         protein_pos, init_ligand_pos, offset = self.center_pos(self.protein_pos, init_ligand_pos, self.batch_protein, self.batch_ligand)
         
@@ -96,6 +97,13 @@ class energyPredictor(torch.nn.Module):
                         init_ligand_v,     # Add batch dimension to init_ligand_v
                         require_grad=True
                     )
+                    # energy_batch, grad_batch = conditional_forcefield.score(
+                    #     ori_x0.unsqueeze(0),           # Add batch dimension to ori_x0
+                    #     init_ligand_v,     # Add batch dimension to init_ligand_v
+                    #     protein_path="targetdiff/examples/1h36_A_rec_1h36_r88_lig_tt_docked_0_pocket10.pdb",
+                    #     require_grad=True
+                    # )
+
 
                     print(f"energy_batch: {energy_batch}")
                     print(f"grad_batch: {grad_batch}")
@@ -117,13 +125,22 @@ class energyPredictor(torch.nn.Module):
                     clash_losses.append(loss_clash.item())
                     # energies.append(energy.item())
 
+                    protein_center = protein_pos.mean(dim=0)  # Shape: (3,)
+                    ligand_center = init_ligand_pos.mean(dim=0)  # Shape: (3,)
+
+                    protein_positions.append(protein_pos)
+                    ligand_positions.append(init_ligand_pos)
+
+                    protein_centers.append(protein_center.tolist())
+                    ligand_centers.append(ligand_center.tolist())
+
 ##############################
 
             # Plot distance vectors and clash losses
             plot_clash_loss_and_distances(clash_losses, distances)
             print("plotting...")
 
-            # self.plot_energies_and_distances(clash_losses, distances, energies)
+            self.plot_energies_and_distances(clash_losses, distances, clash_losses) # energies is same as clash_losses in this case because there's no distance penalty
 
         return energy_batch, grad_batch
 

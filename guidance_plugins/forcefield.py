@@ -39,10 +39,12 @@ def compute_energy(
             except_bool = np.logical_or(np.isnan(force_xyz), np.isinf(force_xyz))
             # skip applying energy guidance for the entire molecule if grad contains nan or inf
             if except_bool.any():
+                print(f"grad contains nan or inf, setting grad to matrix of zeros")
                 gradient = np.zeros((n_atom, 3))
                 break
             else:
                 gradient[i, :] = force_xyz
+        # energy.backward()
     return energy, gradient
 
 
@@ -132,7 +134,31 @@ def score(
             
             if require_grad:
                 grad_batch_list.append(grad)  # Append gradient tensors to the list
+#################
+    print(f"grad_batch_list: {grad_batch_list}")
+    print(f"energy_batch: {energy_batch}")  # Add this to see the content of energy_batch
+    print(f"Energy batch size: {len(energy_batch)}")
 
+    if len(energy_batch) == 0:
+        print("energy_batch is empty. Setting to a list containing 1 element tensor([0]).")
+        energy_batch = [torch.tensor([0], dtype=torch.float32)]
+        print(f"energy_batch after check: {energy_batch}")
+
+    if len(grad_batch_list) == 0:
+        print("grad_batch_list is empty. Setting to a list of zeros.")
+        
+        # Get the shape based on init_ligand_pos
+        print(f"xt_pos.shape: {xt_pos.shape}")
+
+        batch_size, num_atoms, num_coords = xt_pos.shape
+        
+        # Create the grad_batch_list based on the correct shape
+        tensor_zeros = torch.zeros((num_atoms, num_coords), dtype=torch.float32)
+        grad_batch_list = [tensor_zeros for _ in range(batch_size)]
+        # grad_batch_list = [[[0.0 for _ in range(num_coords)] for _ in range(num_atoms)] for _ in range(batch_size)] 
+        print("grad_batch_list after check:", grad_batch_list)
+        # assert(False)
+#################
     # Convert energy_batch and grad_batch_list to tensors after the loop
     energy_batch = torch.stack(energy_batch)
 
@@ -140,42 +166,3 @@ def score(
         grad_batch = torch.stack(grad_batch_list)  # Convert the list of gradients to a tensor
 
     return energy_batch, grad_batch
-
-#### Modified for single molecule NOT batch ####
-# def score(
-#     xt_pos: np.ndarray, xt_cat: np.ndarray, require_grad: bool = True
-# ) -> Tuple[float, np.ndarray]:
-#     """
-#     Computes the energy and gradients for a single molecule.
-#     """
-#     # Ensure the inputs are in the expected format
-#     if xt_pos.ndim != 2 or xt_pos.shape[1] != 3:
-#         raise ValueError("xt_pos should have shape (num_atoms, 3)")
-#     if xt_cat.ndim != 1:
-#         raise ValueError("xt_cat should have shape (num_atoms,)")
-
-#     # Convert to torch tensors
-#     pos = torch.tensor(xt_pos, dtype=torch.float32)
-#     cat = torch.tensor(xt_cat, dtype=torch.int64)
-
-#     # Print shapes for debugging
-#     print(f"pos shape: {pos.shape}")
-#     print(f"cat shape: {cat.shape}")
-
-#     # Convert to molecule
-#     rdmol, ob_mol, __ = cloud2mol(pos, cat, sanitize=False)
-#     if not rdmol:
-#         raise ValueError("Molecule conversion failed")
-
-#     # Debug the molecule objects
-#     print(f"rdmol: {rdmol}")
-#     print(f"ob_mol: {ob_mol}")
-
-#     # Compute energy and gradients
-#     energy, grad = compute_energy(ob_mol, require_grad=require_grad)
-    
-#     # Print computed values for debugging
-#     print(f"energy: {energy}")
-#     print(f"grad shape: {grad.shape}")
-
-#     return energy.item(), grad.numpy() if grad is not None else np.zeros((pos.shape[0], 3))

@@ -989,8 +989,10 @@ class ScorePosNet3D(nn.Module):
         print(f"init_ligand_pos.requires_grad: {init_ligand_pos.requires_grad}")
         print(f"init_ligand_v.requires_grad: {init_ligand_v.requires_grad}")
         print(f"batch_ligand.requires_grad: {batch_ligand.requires_grad}")
-        # protein_pos, init_ligand_pos, offset = center_pos(
-        #     protein_pos, init_ligand_pos, batch_protein, batch_ligand, mode=center_pos_mode)
+        protein_pos, init_ligand_pos, offset = center_pos(
+            protein_pos, init_ligand_pos, batch_protein, batch_ligand, mode=center_pos_mode)
+        
+        offset = offset.to(protein_pos.device)
         # offset = 0.
         print("middle ...")
         print(f"protein_pos.requires_grad: {protein_pos.requires_grad}")
@@ -1255,7 +1257,7 @@ class ScorePosNet3D(nn.Module):
                     ligand_pos_next = ligand_pos_next.to(protein_pos.device)
                     grad_batch = grad_batch.to(protein_pos.device)
                     # update ligand pos
-                    updated_ligand_pos = ligand_pos_next - guidance_weight * (grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)))
+                    updated_ligand_pos = ligand_pos_next - 0.000000001 * guidance_weight * (grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)))
                     print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
                     print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
                     updated_ligand_pos = updated_ligand_pos.squeeze(0)

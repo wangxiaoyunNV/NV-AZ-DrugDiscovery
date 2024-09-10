@@ -13,13 +13,18 @@ logging.basicConfig(
 
 def objective(trial):
     # beta = trial.suggest_loguniform('beta', 1e-10, 1e10)
-    activate_energy_time = trial.suggest_int('activate_energy_time', 0, 1000)
-    guidance_weight = trial.suggest_float('guidance_weight', 0, 1)
-    tradeoff_coeff = trial.suggest_float('tradeoff_coeff', 0, 1) # -> fix this for now, when we get rid of distance penalty
-    clash_loss_coeff = trial.suggest_int('clash_loss_coeff', 1, 10000)
+    # activate_energy_time = trial.suggest_int('activate_energy_time', 0, 1000)
+    # guidance_weight = trial.suggest_float('guidance_weight', 0, 1)
+    activate_energy_time = trial.suggest_int('activate_energy_time', 0, 300)
+    guidance_weight = trial.suggest_float('guidance_weight', 0, 0.5)
+    tradeoff_coeff=tradeoff_coeff = 1
+    clash_loss_coeff = 1
+    # tradeoff_coeff = trial.suggest_float('tradeoff_coeff', 0, 1) # -> fix this for now, when we get rid of distance penalty
+    # clash_loss_coeff = trial.suggest_int('clash_loss_coeff', 1, 10000)
     
     # Log the hyperparameters used in the current trial
-    logging.info(f'Running trial with activate_energy_time: {activate_energy_time}, guidance_weight: {guidance_weight} tradeoff_coeff: {tradeoff_coeff}, clash_loss_coeff: {clash_loss_coeff}')
+    # logging.info(f'Running Van Der Waals trial with activate_energy_time: {activate_energy_time}, guidance_weight: {guidance_weight} tradeoff_coeff: {tradeoff_coeff}, clash_loss_coeff: {clash_loss_coeff}')
+    logging.info(f'Running UFF trial with activate_energy_time: {activate_energy_time}, guidance_weight: {guidance_weight}')
     
     train_critic_sampler(
         batch_size=32, 

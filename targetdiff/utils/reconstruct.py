@@ -13,6 +13,7 @@ from openbabel import openbabel as ob
 from scipy.spatial.distance import pdist
 from scipy.spatial.distance import squareform
 
+import torch
 
 class MolReconsError(Exception):
     pass
@@ -58,10 +59,22 @@ def make_obmol(xyz, atomic_numbers):
     mol.BeginModify()
     atoms = []
     for xyz, t in zip(xyz, atomic_numbers):
+        print(xyz)
+        print(type(xyz), xyz.shape)
         x, y, z = xyz
         # ch = struct.channels[t]
         atom = mol.NewAtom()
         atom.SetAtomicNum(t)
+        print(f"x: {x}")
+        print(f"x type: {type(x)}")
+        print(f"y: {y}")
+        print(f"z: {z}")
+        if torch.is_tensor(x):
+            x = x.item()
+        if torch.is_tensor(y):
+            y = y.item()
+        if torch.is_tensor(z):
+            z = z.item()
         atom.SetVector(x, y, z)
         atoms.append(atom)
     return mol, atoms

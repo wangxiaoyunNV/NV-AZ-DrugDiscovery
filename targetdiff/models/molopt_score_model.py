@@ -1105,12 +1105,12 @@ class ScorePosNet3D(nn.Module):
             else:
                 raise ValueError
             
-            #################
-            for pred in preds:
-                preds[pred] = preds[pred].detach()
-            del preds
-            torch.cuda.empty_cache()
-            #################
+            # #################
+            # for pred in preds:
+            #     preds[pred] = preds[pred].detach()
+            # del preds
+            # torch.cuda.empty_cache()
+            # #################
             print(f"enable pos0_from_e: {torch.is_grad_enabled()}")
 
             # pos0_from_e.sum().backward()
@@ -1137,7 +1137,7 @@ class ScorePosNet3D(nn.Module):
             ########################
             print(f"pos0_from_e: {pos0_from_e}")
             print(f"v0_from_e: {v0_from_e}")
-            v0_from_e_int = torch.round(v0_from_e).to(torch.int) # round predicted atom types which are floats to integers
+            # v0_from_e_int = torch.round(v0_from_e).to(torch.int) # round predicted atom types which are floats to integers
             print(f"v0_from_e_int: {v0_from_e_int}") # why does this give negative atomic numbers??
             print(f"init_ligand_v: {init_ligand_v}")
             
@@ -1241,30 +1241,30 @@ class ScorePosNet3D(nn.Module):
 
             elif(mode == "forcefields"):
                 print("running force fields")
-                energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers)
-                print(f"energy_batch: {energy_batch}")
-                print(f"grad_batch: {grad_batch}")
-                print(f"init_ligand_pos before: {init_ligand_pos}")
-                if grad_batch is not None:
-                    print(f"saving ff gradients")
-                    gradient_times.append(i)
-                    gradient_list.append(grad_batch)
-
                 print(f"guidance weight: {guidance_weight}")
                 print(f"current time: {i}, activate_energy_time: {activate_energy_time}")
-                if grad_batch is not None and i < activate_energy_time:
-                    # move to device
-                    ligand_pos_next = ligand_pos_next.to(protein_pos.device)
-                    grad_batch = grad_batch.to(protein_pos.device)
-                    # update ligand pos
-                    updated_ligand_pos = ligand_pos_next - 0.000000001 * guidance_weight * (grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)))
-                    print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
-                    print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
-                    updated_ligand_pos = updated_ligand_pos.squeeze(0)
-                    print(f"updated_ligand_pos.shape after: {updated_ligand_pos.shape}")
+                if i < activate_energy_time:
+                    energy_batch, grad_batch = energy_predictor.calcFF(pos0_from_e, init_ligand_v, distances, clash_losses, energies, protein_positions, ligand_positions, protein_centers, ligand_centers)
+                    print(f"energy_batch: {energy_batch}")
+                    print(f"grad_batch: {grad_batch}")
+                    print(f"init_ligand_pos before: {init_ligand_pos}")
+                    if grad_batch is not None:
+                        print(f"saving ff gradients")
+                        gradient_times.append(i)
+                        gradient_list.append(grad_batch)
 
-                    init_ligand_pos = updated_ligand_pos 
-                    print(f"init_ligand_pos after: {init_ligand_pos}")
+                        # move to device
+                        ligand_pos_next = ligand_pos_next.to(protein_pos.device)
+                        grad_batch = grad_batch.to(protein_pos.device)
+                        # update ligand pos
+                        updated_ligand_pos = ligand_pos_next - 0.000000001 * guidance_weight * (grad_batch / (1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)))
+                        print(f"updated_ligand_pos.shape before: {updated_ligand_pos.shape}")
+                        print(f"init_ligand_pos.shape: {init_ligand_pos.shape}")
+                        updated_ligand_pos = updated_ligand_pos.squeeze(0)
+                        print(f"updated_ligand_pos.shape after: {updated_ligand_pos.shape}")
+
+                        init_ligand_pos = updated_ligand_pos 
+                        print(f"init_ligand_pos after: {init_ligand_pos}")
                 else:
                     print(f"no energy update")
                     init_ligand_pos = ligand_pos_next.detach()
@@ -1313,13 +1313,13 @@ class ScorePosNet3D(nn.Module):
 ###################
             # energy_grads = energy_grads.detach()
             # del ori_ligand_pos, ligand_v_next, log_ligand_v_recon, log_ligand_v, updated_ligand_pos, energy_grads
-            torch.cuda.empty_cache()
-            import gc
-            gc.collect()
+            # torch.cuda.empty_cache()
+            # import gc
+            # gc.collect()
 
-            t = t.detach()
-            del t
-            torch.cuda.empty_cache()
+            # t = t.detach()
+            # del t
+            # torch.cuda.empty_cache()
 ###################            
             
             # assert(False)

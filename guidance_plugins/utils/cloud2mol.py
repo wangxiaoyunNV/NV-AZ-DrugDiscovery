@@ -45,14 +45,20 @@ def center_xyz_coords(coords):
 #     sanitize: bool = True,
 # ) -> Tuple[Union[Chem.Mol, None], pybel.Molecule, Union[float, None]]:
 #     # pred_atom_type = transforms.get_atomic_number_from_index(pred_v, mode=atom_enc_mode)
+#     print(f"types: {types}")
 #     pred_atom_type = transforms.get_atomic_number_from_index(types, mode="add_aromatic")
 #     # reconstruction
 #     try:
 #         # pred_aromatic = transforms.is_aromatic_from_index(pred_v, mode=atom_enc_mode)
 #         pred_aromatic = transforms.is_aromatic_from_index(types, mode="add_aromatic")
+#         print(f"coords: {coords}")
+#         print(f"pred_atom_type: {pred_atom_type}")
+#         print(f"pred_aromatic: {pred_aromatic}")
 #         # mol = reconstruct.reconstruct_from_generated(pred_pos, pred_atom_type, pred_aromatic)
 #         mol = reconstruct.reconstruct_from_generated(coords, pred_atom_type, pred_aromatic)
+#         print(f"mol: {mol}")
 #         smiles = Chem.MolToSmiles(mol)
+#         print(f"smiles: {smiles}")
 #     except reconstruct.MolReconsError:
 #         if args.verbose:
 #             logger.warning('Reconstruct failed %s' % f'{example_idx}_{sample_idx}')
@@ -211,13 +217,12 @@ def cloud2mol(
 
             if validate_energy:
                 print(f"got to energy eval")
-                Chem.GetSSSR(rdkit_mol) # finds rings and caches where those rings are in the ligand, if the rings are not initialized / cached, RDKit forcefield function complains
+                # Chem.GetSSSR(rdkit_mol) # finds rings and caches where those rings are in the ligand, if the rings are not initialized / cached, RDKit forcefield function complains
+                # ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
+                # print(f"ff_props: {ff_props}")
+                # ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props, ignoreInterfragInteractions=True)
                 
-                # f_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol)
-                ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol, mmffVariant="MMFF94s", mmffVerbosity=2)
-                print(f"ff_props: {ff_props}")
-                ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props, ignoreInterfragInteractions=True)
-                # ff = AllChem.UFFGetMoleculeForceField(rdkit_mol)
+                ff = AllChem.UFFGetMoleculeForceField(rdkit_mol)
                 print(f"ff: {ff}")
                 energy = ff.CalcEnergy()
                 print(f"Energy: {energy}")

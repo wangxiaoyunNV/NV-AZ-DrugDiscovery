@@ -368,35 +368,35 @@ def obtain_x_t_values(config, diffusion_model, data, num_samples, device, activa
 
 ########################################
         print(f"enable sample_diffusion_with_energy call: {torch.is_grad_enabled()}")
-        generated_molecules_x_t = diffusion_model.sample_diffusion_with_energy(
-            protein_pos=batch.protein_pos, 
-            protein_v=batch.protein_atom_feature.float(), 
-            batch_protein=batch_protein,
-            init_ligand_pos=init_ligand_pos, 
-            init_ligand_v=init_ligand_v, 
-            batch_ligand=batch_ligand, 
-            guidance_weight=guidance_weight, 
-            energy_predictor=energy_predictor,
-            num_steps=config.sample.num_steps, 
-            center_pos_mode=config.sample.center_pos_mode, 
-            pos_only=pos_only,
-            activate_energy_time=activate_energy_time,
-            tradeoff_coeff=tradeoff_coeff,
-            clash_loss_coeff=clash_loss_coeff
-        )
+        # generated_molecules_x_t = diffusion_model.sample_diffusion_with_energy(
+        #     protein_pos=batch.protein_pos, 
+        #     protein_v=batch.protein_atom_feature.float(), 
+        #     batch_protein=batch_protein,
+        #     init_ligand_pos=init_ligand_pos, 
+        #     init_ligand_v=init_ligand_v, 
+        #     batch_ligand=batch_ligand, 
+        #     guidance_weight=guidance_weight, 
+        #     energy_predictor=energy_predictor,
+        #     num_steps=config.sample.num_steps, 
+        #     center_pos_mode=config.sample.center_pos_mode, 
+        #     pos_only=pos_only,
+        #     activate_energy_time=activate_energy_time,
+        #     tradeoff_coeff=tradeoff_coeff,
+        #     clash_loss_coeff=clash_loss_coeff
+        # )
 
 # to run targetdiff's sampling process --> this one works
-        # generated_molecules_x_t = diffusion_model.sample_diffusion(
-        #     protein_pos=batch.protein_pos,
-        #     protein_v=batch.protein_atom_feature.float(),
-        #     batch_protein=batch_protein,
-        #     init_ligand_pos=init_ligand_pos,
-        #     init_ligand_v=init_ligand_v,
-        #     batch_ligand=batch_ligand,
-        #     num_steps=config.sample.num_steps,
-        #     pos_only=pos_only,
-        #     center_pos_mode=config.sample.center_pos_mode
-        # )
+        generated_molecules_x_t = diffusion_model.sample_diffusion(
+            protein_pos=batch.protein_pos,
+            protein_v=batch.protein_atom_feature.float(),
+            batch_protein=batch_protein,
+            init_ligand_pos=init_ligand_pos,
+            init_ligand_v=init_ligand_v,
+            batch_ligand=batch_ligand,
+            num_steps=config.sample.num_steps,
+            pos_only=pos_only,
+            center_pos_mode=config.sample.center_pos_mode
+        )
 
 ######################################
 

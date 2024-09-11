@@ -65,10 +65,6 @@ def make_obmol(xyz, atomic_numbers):
         # ch = struct.channels[t]
         atom = mol.NewAtom()
         atom.SetAtomicNum(t)
-        print(f"x: {x}")
-        print(f"x type: {type(x)}")
-        print(f"y: {y}")
-        print(f"z: {z}")
         if torch.is_tensor(x):
             x = x.item()
         if torch.is_tensor(y):

@@ -46,18 +46,20 @@ def merge_protein_ligands(protein, ligand, add_ligand_hs=False, th=5.0, verbose=
             natoms = natoms + 1
         print("Protein atoms:", natoms)
 
-
+    ligand_atom_ids, ligand_added_hs = set(), set()
+    for atom in ob.OBMolAtomIter(lligand):
+        ligand_atom_ids.add( atom.GetId() )
+        
+    lligand.AddHydrogens()
+    for atom in ob.OBMolAtomIter(lligand):
+        if atom.GetId() not in ligand_atom_ids:
+            ligand_added_hs.add( atom.GetId() ) 
+ 
     # store ligand coordinates
     X = []
     for atom in ob.OBMolAtomIter(lligand):
         X.append((atom.GetX(), atom.GetY(), atom.GetZ()))
     X = np.array(X)
-
-
-    # store protein atom id
-    protein_atom_ids = []
-    for atom in ob.OBMolAtomIter(lprotein):
-        protein_atom_ids.append( atom.GetId() )
 
     
     # combine ligand atom into protein
@@ -67,21 +69,16 @@ def merge_protein_ligands(protein, ligand, add_ligand_hs=False, th=5.0, verbose=
         a.SetVector(atom.GetX(), atom.GetY(), atom.GetZ())
         a.SetFormalCharge(atom.GetFormalCharge())
         ligand_idx_to_protein_idx[atom.GetIdx()] = a.GetIdx()
-        ligand_atom_in_protein_ids.append(a.GetId())
+        if atom.GetId() in ligand_atom_ids:
+            ligand_atom_in_protein_ids.append(a.GetId())
+        else:
+            ligand_hs_atom_in_protein_ids.append(a.GetId())
         
     for bond in ob.OBMolBondIter(lligand):
         ia = ligand_idx_to_protein_idx[bond.GetBeginAtomIdx()]
         oa = ligand_idx_to_protein_idx[bond.GetEndAtomIdx()]
         order = bond.GetBondOrder()
         lprotein.AddBond(ia, oa, order)
-
-    # Adding missing Hs to the ligand !!
-    # very important :)
-    lprotein.AddHydrogens()
-    
-    for atom in ob.OBMolAtomIter(lprotein):
-        if (atom.GetId() not in protein_atom_ids) and (atom.GetId() not in ligand_atom_in_protein_ids):
-            ligand_hs_atom_in_protein_ids.append(atom.GetId())
 
     # remove protein atoms too far away from the ligand
     to_remove = []

@@ -66,8 +66,8 @@ for x in $(ls dataset/pdbbind); do
       python src/guidance_plugins/local_minimization.py "dataset/pdbbind/${x}/protein.pdb" "${out_path}/mols_raw.sdf" "${out_path}/opt_mols_raw.sdf";
 
       # keep only largest fragments
-      python src/guidance_plugins/utils/remove_fragemets.py "${out_path}/mols_raw.sdf" "${out_path}/mols.sdf";
-      python src/guidance_plugins/utils/remove_fragemets.py "${out_path}/opt_mols_raw.sdf" "${out_path}/opt_mols.sdf";
+      python src/guidance_plugins/utils/remove_fragments.py "${out_path}/mols_raw.sdf" "${out_path}/mols.sdf";
+      python src/guidance_plugins/utils/remove_fragments.py "${out_path}/opt_mols_raw.sdf" "${out_path}/opt_mols.sdf";
 
       # saving figures
       echo " --> Saving pngs";

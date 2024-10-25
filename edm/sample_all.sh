@@ -1,4 +1,8 @@
 #!/bin/bash
+NMOLECULES=16
+BETA=10
+dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
+output_path="evaluation"
 
 OPTIONS=$(getopt -o g --long use-glide -- "$@")
 # OPTIONS=$(getopt -o g,f: --long use-glide,file: -- "$@")
@@ -34,8 +38,6 @@ done
 
 declare -a steps=(0 100 250 500);
 
-dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
-output_path="evaluation"
 #for x in $(seq 1 1); do
 #  x="5zcu";
 for x in $(ls dataset/pdbbind); do
@@ -47,20 +49,25 @@ for x in $(ls dataset/pdbbind); do
     echo " --> Guidance starting at step: ${step}";
     out_path="${output_path}/${x}/${step}";
     mkdir -p $out_path;
-    if [ ! -f "${out_path}/16_${n_atoms}_10.00_000.npy" ]; then
+    npy_trj_prefix="${NMOLECULES}_${n_atoms}_${BETA}.00_000";
+    if [ ! -f "${out_path}/${npy_trj_prefix}.npy" ]; then
       if [ "$i" -eq 0 ]; then
-        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules 16 --n-atoms $n_atoms --output-dir $out_path --beta=10 --guidance-time=$step --device cuda --x0-guidance
+        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules $NMOLECULES --n-atoms $n_atoms --output-dir $out_path --beta=$BETA --guidance-time=$step --device cuda --x0-guidance
       else
-        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules 16 --n-atoms $n_atoms --output-dir $out_path --beta=10 --guidance-time=$step --device cuda --x0-guidance --xt "${output_path}/${x}/0/16_${n_atoms}_10.00_000_trj.npy"
+        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules $NMOLECULES --n-atoms $n_atoms --output-dir $out_path --beta=$BETA --guidance-time=$step --device cuda --x0-guidance --xt "${output_path}/${x}/0/${npy_trj_prefix}_trj.npy"
       fi;
       
       # convert clouds to mols 
       echo " --> Converting point clouds to molecules";
-      python src/guidance_plugins/utils/cloud2mol.py "${out_path}/16_${n_atoms}_10.00_000.npy" "${out_path}/mols.sdf"
+      python src/guidance_plugins/utils/cloud2mol.py "${out_path}/${npy_trj_prefix}.npy" "${out_path}/mols_raw.sdf"
       
       # optimize mols
       echo " --> Optimizing molecules with FF";
-      python src/guidance_plugins/local_minimization.py "dataset/pdbbind/${x}/protein.pdb" "${out_path}/mols.sdf" "${out_path}/opt_mols.sdf";
+      python src/guidance_plugins/local_minimization.py "dataset/pdbbind/${x}/protein.pdb" "${out_path}/mols_raw.sdf" "${out_path}/opt_mols_raw.sdf";
+
+      # keep only largest fragments
+      python src/guidance_plugins/utils/remove_fragemets.py "${out_path}/mols_raw.sdf" "${out_path}/mols.sdf";
+      python src/guidance_plugins/utils/remove_fragemets.py "${out_path}/opt_mols_raw.sdf" "${out_path}/opt_mols.sdf";
 
       # saving figures
       echo " --> Saving pngs";

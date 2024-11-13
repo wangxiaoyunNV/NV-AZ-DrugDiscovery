@@ -34,7 +34,7 @@ $ (edm) python sample_mols.py --checkpoint checkpoints/model_updates_738999.ckpt
 
 ## Generate molecules with energy guidance
 ```bash
-$ (edm) python sample_mols.py --checkpoint checkpoints/model_updates_738999.ckpt --n-molecules 10 --n-atoms 40  --output-dir raw_mols --beta 10 --start_t 200 --device cuda --x0-guidance
+$ (edm) python sample_mols.py --checkpoint checkpoints/model_updates_738999.ckpt --n-molecules 10 --n-atoms 40  --output-dir raw_mols --beta 10 --guidance-time 200 --device cuda --x0-guidance
 ```
 
 ## Generate molecules with energy guidance into protein pockets

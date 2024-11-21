@@ -139,7 +139,7 @@ def conditioned_sample(
     tin = time()
 
     num_atoms = denoiser.n_classes
-    use_guidance = beta > 0
+    use_guidance = (beta == "auto") or (float(beta) > 0)
 
     # Load protein pocket
     protein_ligand = np.load(Path(protein) / "pocket.npy", allow_pickle=True)[()]
@@ -193,7 +193,9 @@ def conditioned_sample(
 
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
-
+    if beta == "auto":
+        WX = torch.zeros_like(xt[..., :3], requires_grad=True)
+        energy_optim = torch.optim.Adam([WX])
     for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
@@ -202,9 +204,19 @@ def conditioned_sample(
             )
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
-            new_eps_pos = eps_pos - beta * grad_batch / (
-                1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
-            )
+            if beta != "auto":
+                new_eps_pos = eps_pos - float(beta) * grad_batch / (
+                  1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
+                )
+            else:
+                with torch.no_grad():
+                    WX.add_(eps_pos.detach())
+                WX.grad = grad_batch
+                energy_optim.step()
+                new_eps_pos = WX.detach()
+                with torch.no_grad():
+                    WX.zero_()
+
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
 
         else:
@@ -250,7 +262,7 @@ if __name__ == "__main__":
     parser.add_argument("--n-atoms", type=int, default=None)
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--output-dir", type=str, default=None)
-    parser.add_argument("--beta", type=float, default=0)
+    parser.add_argument("--beta", type=str, default="auto")
     parser.add_argument("--guidance-time", type=int, default=0)
     parser.add_argument("--x0-guidance", action="store_true", default=False)
     # To load previous trajectories
@@ -304,7 +316,8 @@ if __name__ == "__main__":
 
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
 
-    out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}"
+    beta_repr = "auto" if args.beta == "auto" else f"{float(args.beta):.2f}"
+    out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{beta_repr}"
     fn_count = 0
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1

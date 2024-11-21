@@ -1,6 +1,11 @@
 #!/bin/bash
+
+is_float() {
+  [[ $1 =~ ^-?[0-9]*\.?[0-9]+$ ]]
+}
+
 NMOLECULES=16
-BETA=10
+BETA=auto
 dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 output_path="evaluation"
 
@@ -38,6 +43,11 @@ done
 
 declare -a steps=(0 100 250 500);
 
+if is_float "$BETA"; then
+  # Convert to string with two decimal digits
+  BETA=$(printf "%.2f" "$BETA")
+fi
+
 #for x in $(seq 1 1); do
 #  x="5zcu";
 for x in $(ls dataset/pdbbind); do
@@ -49,7 +59,7 @@ for x in $(ls dataset/pdbbind); do
     echo " --> Guidance starting at step: ${step}";
     out_path="${output_path}/${x}/${step}";
     mkdir -p $out_path;
-    npy_trj_prefix="${NMOLECULES}_${n_atoms}_${BETA}.00_000";
+    npy_trj_prefix="${NMOLECULES}_${n_atoms}_${BETA}_000";
     if [ ! -f "${out_path}/${npy_trj_prefix}.npy" ]; then
       if [ "$i" -eq 0 ]; then
         python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules $NMOLECULES --n-atoms $n_atoms --output-dir $out_path --beta=$BETA --guidance-time=$step --device cuda --x0-guidance

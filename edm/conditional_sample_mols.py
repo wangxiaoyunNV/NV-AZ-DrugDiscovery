@@ -195,7 +195,7 @@ def conditioned_sample(
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
     if beta == "auto":
         WX = torch.zeros_like(xt[..., :3], requires_grad=True)
-        energy_optim = torch.optim.Adam([WX])
+        energy_optim = torch.optim.Adam([WX], lr=1.0)
     for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
@@ -210,12 +210,11 @@ def conditioned_sample(
                 )
             else:
                 with torch.no_grad():
+                    WX.mul_(0.)
                     WX.add_(eps_pos.detach())
                 WX.grad = grad_batch
                 energy_optim.step()
                 new_eps_pos = WX.detach()
-                with torch.no_grad():
-                    WX.zero_()
 
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
 

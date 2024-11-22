@@ -18,7 +18,7 @@ class Adam:
         self.epsilon = epsilon
         self.m = {}  # First moment vector
         self.v = {}  # Second moment vector
-        self.t = 0   # Time step
+        self.t = torch.zeros(len(grad))   # Time step
 
     def step(self, params, grads):
         """
@@ -37,20 +37,22 @@ class Adam:
                 self.m[key] = torch.zeros_like(params[key])
                 self.v[key] = torch.zeros_like(params[key])
         
-        self.t += 1  # Increment time step
+          # Increment time step
         updated_params = {}
 
         for key in params:
+            skip_update = torch.all(torch.abs(grads[key]) < 1e-8, dim=(1,2))
+            skip_update = skip_update.float()
+            self.t += (1 - skip_update)
             # Update biased first and second moment estimates
-            if not torch.isnan(grads[key]):
-                self.m[key] = self.beta1 * self.m[key] + (1 - self.beta1) * grads[key]
-                self.v[key] = self.beta2 * self.v[key] + (1 - self.beta2) * (grads[key] ** 2)
+            self.m[key] = (1 - skip_update) * (self.beta1 * self.m[key] + (1 - self.beta1) * grads[key]) + skip_update * self.m[key]
+            self.v[key] = (1 - skip_update) * (self.beta2 * self.v[key] + (1 - self.beta2) * (grads[key] ** 2)) + skip_update * self.m[key]
 
-                # Correct bias in the first and second moment
-                m_hat = self.m[key] / (1 - self.beta1 ** self.t)
-                v_hat = self.v[key] / (1 - self.beta2 ** self.t)
+            # Correct bias in the first and second moment
+            m_hat = self.m[key] / (1 - self.beta1 ** self.t)
+            v_hat = self.v[key] / (1 - self.beta2 ** self.t)
 
-                # Update parameters
-                updated_params[key] = params[key] - self.learning_rate * m_hat / (np.sqrt(v_hat) + self.epsilon)
+            # Update parameters
+            updated_params[key] = (1 - skip_update) * (params[key] - self.learning_rate * m_hat / (np.sqrt(v_hat) + self.epsilon)) + skip_update * params[key]
         
         return updated_params

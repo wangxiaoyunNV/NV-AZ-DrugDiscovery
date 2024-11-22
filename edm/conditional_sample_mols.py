@@ -7,7 +7,7 @@ import os
 import torch
 import numpy as np
 from tqdm.auto import tqdm
-
+from optimisers import Adam
 from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
 
@@ -194,8 +194,8 @@ def conditioned_sample(
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
     if beta == "auto":
-        WX = torch.zeros_like(xt[..., :3], requires_grad=True)
-        energy_optim = torch.optim.Adam([WX], lr=1.0)
+        WX = torch.zeros_like(xt[..., :3])
+        energy_optim = Adam(learning_rate=1.0)
     for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
@@ -212,9 +212,8 @@ def conditioned_sample(
                 with torch.no_grad():
                     WX.mul_(0.)
                     WX.add_(eps_pos.detach())
-                WX.grad = grad_batch
-                energy_optim.step()
-                new_eps_pos = WX.detach()
+                new_eps_pos = energy_optim.step({'guidance_strength':WX}, {'guidance_strength':grad_batch})
+                new_eps_pos = new_guidance['guidance_strength']
 
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
 

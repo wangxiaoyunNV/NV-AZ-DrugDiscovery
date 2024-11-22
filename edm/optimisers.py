@@ -2,7 +2,7 @@ import numpy as np
 import torch
 
 class Adam:
-    def __init__(self, learning_rate=1.0, beta1=0.9, beta2=0.999, epsilon=1e-8):
+    def __init__(self, learning_rate=1.0, beta1=0.9, beta2=0.999, epsilon=1e-8,max_timesteps=1000):
         """
         Initialize the Adam optimizer.
 
@@ -18,7 +18,7 @@ class Adam:
         self.epsilon = epsilon
         self.m = {}  # First moment vector
         self.v = {}  # Second moment vector
-        self.t = torch.zeros(len(grad))   # Time step
+        self.t = torch.zeros(max_timesteps)   # Time step
 
     def step(self, params, grads):
         """

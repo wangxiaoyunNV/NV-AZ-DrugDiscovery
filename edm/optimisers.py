@@ -65,7 +65,7 @@ class Adam:
 
             # Update parameters
             ug = m_hat / (v_hat ** 0.5 + self.epsilon)
-            updated_params[key] = params[key] - self.learning_rate * ug * skip_update
+            updated_params[key] = params[key] - self.learning_rate * ug * (1 - skip_update)
             self.t[key] += (1 - skip_update)
 
         return updated_params

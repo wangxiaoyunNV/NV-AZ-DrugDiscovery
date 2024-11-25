@@ -24,7 +24,7 @@ class Adam:
         self.epsilon = epsilon
         self.m = {}  # First moment vector
         self.v = {}  # Second moment vector
-        self.t = None
+        self.t = {}
 
     def step(self, params, grads):
         """
@@ -39,23 +39,18 @@ class Adam:
         """
         if not self.m:
             # Initialize m and v to zeros for each parameter
-            for key in params:
-                self.m[key] = torch.zeros_like(params[key])
-                self.v[key] = torch.zeros_like(params[key])
+            for key in grads:
+                self.m[key] = torch.zeros_like(grads[key])
+                self.v[key] = torch.zeros_like(grads[key])
+                self.t[key] = torch.ones((len(grads[key]), ) + (1,) * (len(grads[key].shape)-1), device=grads[key].device)
 
         # Increment time step
         updated_params = {}
 
         for key in params:
-            skip_update = torch.all(torch.abs(grads[key]) < 1e-8, dim=(1, 2), keepdims=True)
+            dims = tuple(range(1, len(grads[key].shape)))
+            skip_update = torch.all(torch.abs(grads[key]) < 1e-8, dim=dims, keepdims=True)
             skip_update = skip_update.float()
-            # Assume that batch_size is not chaning during subsequential calls
-            if self.t is None:
-                self.t = 1 - skip_update
-            else:
-                self.t += 1 - skip_update
-
-            t = self.t.view( [-1] + [1]*(len(self.m[key].shape)-1))
 
             # Update biased first and second moment estimates
             m_update = self.beta1 * self.m[key] + (1 - self.beta1) * grads[key]
@@ -65,11 +60,12 @@ class Adam:
             self.v[key] = (1 - skip_update) * v_update + skip_update * self.v[key]
 
             # Correct bias in the first and second moment
-            m_hat = self.m[key] / (1 - self.beta1**t)
-            v_hat = self.v[key] / (1 - self.beta2**t)
+            m_hat = self.m[key] / (1 - self.beta1**self.t[key])
+            v_hat = self.v[key] / (1 - self.beta2**self.t[key])
 
             # Update parameters
-            u = params[key] - self.learning_rate * m_hat / (v_hat**0.5 + self.epsilon)
-            updated_params[key] = (1 - skip_update) * u + skip_update * params[key]
+            ug = m_hat / (v_hat ** 0.5 + self.epsilon)
+            updated_params[key] = params[key] - self.learning_rate * ug * skip_update
+            self.t[key] += (1 - skip_update)
 
         return updated_params

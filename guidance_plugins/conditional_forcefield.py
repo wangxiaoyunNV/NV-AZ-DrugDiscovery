@@ -71,6 +71,7 @@ def compute_energy(
     protein: pybel.Molecule,
     requires_grad: bool = True,
     forcefield_name: str = "mmff94",
+    atom_only = False,
     th: float = 5.0,
 ) -> Tuple[float, np.ndarray]:
     pocket_ligand, ligand_atom_ids = merge_protein_ligands(
@@ -104,12 +105,18 @@ def compute_energy(
 
     n_atom = len(ligand_atom_ids)
     gradient = np.zeros((n_atom, 3), dtype=np.float32)
+    energy_terms = ob.OBFF_ENERGY
+    if atom_only:
+        energy_terms = ob.OBFF_EVDW + ob.OBFF_EELECTROSTATIC
+    # OBFF_ENERGY#, OBFF_EBOND, OBFF_EANGLE, OBFF_ESTRBND, OBFF_ETORSION, OBFF_EOOP, OBFF_EVDW, OBFF_EELECTROSTATIC
+
     if (not np.isnan(energy)) and requires_grad:
         #  Need to double check if the order is preserved
         for i, atom_id in enumerate(ligand_atom_ids):
             atom = lpocket_ligand.GetAtomById(atom_id)
-            force = forcefield.GetGradient(atom)
-            force_xyz = np.array([force.GetX(), force.GetY(), force.GetZ()])
+            force = forcefield.GetGradient(atom, energy_terms)
+            # !!!IMPORTANT!!!openbabel return the negative gradient!!!
+            force_xyz = -np.array([force.GetX(), force.GetY(), force.GetZ()])
             except_bool = np.logical_or(np.isnan(force_xyz), np.isinf(force_xyz))
             # skip applying energy guidance for the entire molecule if grad contains nan or inf
             if except_bool.any():
@@ -126,6 +133,7 @@ def score(
     protein_path: str,
     requires_grad: bool = True,
     th: float = 5.0,
+    atom_only: bool = False
 ) -> Tuple[List[float], np.ndarray]:
     """
     xt_pos : batch x num_atom x 3
@@ -139,7 +147,7 @@ def score(
         rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
         if rdmol:
             energy, grad = compute_energy(
-                ob_mol, protein, th=th, requires_grad=requires_grad
+                ob_mol, protein, th=th, requires_grad=requires_grad, atom_only=atom_only
             )
             energy_batch.append(energy)
             if requires_grad:

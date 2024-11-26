@@ -62,7 +62,7 @@ class EnergyGuidance:
         else:
             self.gradient_fn = None
 
-    def get_gradient_x0_guidance(self, xt, x_mask, y, y_mask, t):
+    def get_gradient_x0_guidance(self, xt, x_mask, y, y_mask, t, atom_only):
         (
             x0_hat_pos,
             x0_hat_cat,
@@ -76,11 +76,11 @@ class EnergyGuidance:
             .numpy()
             .astype(np.int32)
         ]
-
         energy_batch, grad_batch = forcefield.score(
             x0_hat_pos + self.com,
             x0_cat_mapped,
             str(Path(self.protein_path) / "protein.pdb"),
+            atom_only=atom_only,
             requires_grad=True,
         )
 
@@ -91,7 +91,7 @@ class EnergyGuidance:
         grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
         return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
 
-    def get_gradient_xt_guidance(self, xt, x_mask, y, y_mask, t):
+    def get_gradient_xt_guidance(self, xt, x_mask, y, y_mask, t, atom_only):
         with torch.no_grad():
             x0_hat_pos, x0_hat_cat = self.denoiser(xt, y, t, x_mask, y_mask)
 
@@ -102,6 +102,7 @@ class EnergyGuidance:
             xt_pos + self.com,
             xt_cat_mapped,
             str(Path(self.protein_path) / "protein.pdb"),
+            atom_only=atom_only,
             requires_grad=True,
         )
         grad_batch = torch.tensor(grad_batch).float().to(xt.device)
@@ -194,12 +195,13 @@ def conditioned_sample(
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
     if beta == "auto":
-        energy_optim = Adam(learning_rate=1.0)
+        energy_optim = Adam(learning_rate=0.01)
     for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
-                xt, lig_mask, y, y_mask, t
+                xt, lig_mask, y, y_mask, t, False
+                # xt, lig_mask, y, y_mask, t, False (t > start_t // 2).item()
             )
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)

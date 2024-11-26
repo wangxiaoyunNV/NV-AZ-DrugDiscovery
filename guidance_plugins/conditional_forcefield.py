@@ -73,6 +73,7 @@ def compute_energy(
     forcefield_name: str = "mmff94",
     atom_only = False,
     th: float = 5.0,
+    steps = 1,
 ) -> Tuple[float, np.ndarray]:
     pocket_ligand, ligand_atom_ids = merge_protein_ligands(
         protein.OBMol, ligand.OBMol, th=th
@@ -80,6 +81,11 @@ def compute_energy(
 
     # Setup the force field
     forcefield = ob.OBForceField.FindForceField(forcefield_name)
+
+    # energy_terms = ob.OBFF_ENERGY
+    # if atom_only:
+    #    energy_terms = ob.OBFF_EVDW + ob.OBFF_EELECTROSTATIC
+    # Those unfortunately do not work.. OBFF_ENERGY#, OBFF_EBOND, OBFF_EANGLE, OBFF_ESTRBND, OBFF_ETORSION, OBFF_EOOP, OBFF_EVDW, OBFF_EELECTROSTATIC
 
     if not forcefield:
         raise ValueError(f"Force field {forcefield_name} not found")
@@ -95,36 +101,32 @@ def compute_energy(
             constraints.AddAtomConstraint(atom.GetIdx())
 
     forcefield.Setup(lpocket_ligand, constraints)
-    energy = forcefield.Energy()
-    # energy_thre = 10**4
-    # if abs(energy) >= energy_thre:
-    #    energy = np.nan
-
-    if np.isinf(energy):
-        energy = np.nan
+    if atom_only:
+        e_fns = [forcefield.E_Electrostatic, forcefield.E_VDW]
+    else:
+        e_fns = [forcefield.Energy]
 
     n_atom = len(ligand_atom_ids)
-    gradient = np.zeros((n_atom, 3), dtype=np.float32)
-    energy_terms = ob.OBFF_ENERGY
-    if atom_only:
-        energy_terms = ob.OBFF_EVDW + ob.OBFF_EELECTROSTATIC
-    # OBFF_ENERGY#, OBFF_EBOND, OBFF_EANGLE, OBFF_ESTRBND, OBFF_ETORSION, OBFF_EOOP, OBFF_EVDW, OBFF_EELECTROSTATIC
-
-    if (not np.isnan(energy)) and requires_grad:
-        #  Need to double check if the order is preserved
-        for i, atom_id in enumerate(ligand_atom_ids):
-            atom = lpocket_ligand.GetAtomById(atom_id)
-            force = forcefield.GetGradient(atom, energy_terms)
-            # !!!IMPORTANT!!!openbabel return the negative gradient!!!
-            force_xyz = -np.array([force.GetX(), force.GetY(), force.GetZ()])
-            except_bool = np.logical_or(np.isnan(force_xyz), np.isinf(force_xyz))
-            # skip applying energy guidance for the entire molecule if grad contains nan or inf
-            if except_bool.any():
-                gradient = np.zeros((n_atom, 3))
-                break
-            else:
-                gradient[i, :] = force_xyz
-    return energy, gradient
+    gradient = np.zeros((n_atom, 3))
+    total_energy = 0.0
+    for e_fn in e_fns:
+        energy = e_fn()
+        if np.isinf(energy):
+            energy = np.nan
+        total_energy += energy
+        if (not np.isnan(energy)) and requires_grad:
+            for i, atom_id in enumerate(ligand_atom_ids):
+                atom = lpocket_ligand.GetAtomById(atom_id)
+                force = forcefield.GetGradient(atom)
+                # !!!IMPORTANT!!! openbabel return the negative gradient!!!
+                force_xyz = -np.array([force.GetX(), force.GetY(), force.GetZ()])
+                except_bool = np.logical_or(np.isnan(force_xyz), np.isinf(force_xyz))
+                if except_bool.any():
+                    gradient = np.zeros((n_atom, 3))
+                    break
+                else:
+                    gradient[i, :] += force_xyz 
+    return total_energy, gradient / len(e_fns)
 
 
 def score(
@@ -144,7 +146,7 @@ def score(
     energy_batch = []
     grad_batch = np.zeros(xt_pos.shape)
     for i, (pos, cat) in enumerate(zip(xt_pos, xt_cat)):
-        rdmol, ob_mol, __ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
+        rdmol, ob_mol, _ = cloud2mol(pos, cat.squeeze(-1), sanitize=False)
         if rdmol:
             energy, grad = compute_energy(
                 ob_mol, protein, th=th, requires_grad=requires_grad, atom_only=atom_only

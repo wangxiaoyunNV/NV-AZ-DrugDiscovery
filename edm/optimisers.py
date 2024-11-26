@@ -37,9 +37,9 @@ class Adam:
         Returns:
         - updated_params: The updated parameters.
         """
-        if not self.m:
-            # Initialize m and v to zeros for each parameter
-            for key in grads:
+
+        for key in grads:
+            if key not in self.m:
                 self.m[key] = torch.zeros_like(grads[key])
                 self.v[key] = torch.zeros_like(grads[key])
                 self.t[key] = torch.ones((len(grads[key]), ) + (1,) * (len(grads[key].shape)-1), device=grads[key].device)

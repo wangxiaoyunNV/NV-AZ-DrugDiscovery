@@ -195,13 +195,14 @@ def conditioned_sample(
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
     if beta == "auto":
-        energy_optim = Adam(learning_rate=0.01)
+        energy_optim = Adam(learning_rate=1.0)
     for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
+            # atom_only = (t > start_t // 2).item()
+            atom_only = False
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
-                xt, lig_mask, y, y_mask, t, False
-                # xt, lig_mask, y, y_mask, t, False (t > start_t // 2).item()
+                xt, lig_mask, y, y_mask, t, atom_only=atom_only
             )
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
@@ -340,5 +341,4 @@ if __name__ == "__main__":
         str(Path(args.protein) / "protein.pdb"),
         requires_grad=False,
     )
-    print(f"Mean energy : {np.nanmean(energy_batch)}")
     print(f"Finished generating {n_mols} samples")

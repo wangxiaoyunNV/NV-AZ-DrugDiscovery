@@ -195,7 +195,7 @@ def conditioned_sample(
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
     if beta == "auto":
-        energy_optim = Adam(learning_rate=1.0)
+        energy_optim = Adam(learning_rate=0.1)
     for i in tqdm(range(T - 1, -1, -1)):
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
@@ -207,7 +207,9 @@ def conditioned_sample(
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
             if beta != "auto":
-                new_eps_pos = eps_pos - float(beta) * grad_batch / (
+                # the plus sign comes from Eq.7 of
+                # Energy Guided Diffusion for Generating Neurally Exciting Images
+                new_eps_pos = eps_pos + float(beta) * grad_batch / (
                     1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
                 )
             else:
@@ -216,7 +218,6 @@ def conditioned_sample(
                 )["guidance_strength"]
 
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
-
         else:
             with torch.no_grad():
                 x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)

@@ -49,7 +49,7 @@ class Adam:
 
         for key in params:
             dims = tuple(range(1, len(grads[key].shape)))
-            skip_update = torch.all(torch.abs(grads[key]) < 1e-8, dim=dims, keepdims=True)
+            skip_update = torch.all(torch.abs(grads[key]) < 1e-8, dim=dims, keepdim=True)
             skip_update = skip_update.float()
 
             # Update biased first and second moment estimates
@@ -65,7 +65,9 @@ class Adam:
 
             # Update parameters
             ug = m_hat / (v_hat ** 0.5 + self.epsilon)
-            updated_params[key] = params[key] - self.learning_rate * ug * (1 - skip_update)
+            # updated_params[key] = params[key] - self.learning_rate * ug * (1 - skip_update)
+            # see Eq.7 of Energy Guided Diffusion for Generating Neurally Exciting Images
+            updated_params[key] = params[key] + self.learning_rate * ug * (1 - skip_update) 
             self.t[key] += (1 - skip_update)
 
         return updated_params

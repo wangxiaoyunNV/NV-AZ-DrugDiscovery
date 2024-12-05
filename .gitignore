@@ -1,2 +1,5 @@
 __pycache__
 .DS_Store
+edm/analyze_eval.py
+edm/eval.py
+edm/run_eval.sh

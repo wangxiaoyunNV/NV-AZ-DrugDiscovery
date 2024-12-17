@@ -5,6 +5,7 @@ import os
 from tqdm import tqdm
 import numpy as np
 import torch
+import torch.nn.functional as F
 from pathlib import Path
 
 from src.ddpm import ContinuosDiffusionSampler
@@ -134,9 +135,8 @@ def sample(
             # early_stopping(recon_rate, mean_energy)
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
-            new_eps_pos = eps_pos - beta * grad_batch / (
-                1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
-            )
+            new_eps_pos = eps_pos - F.softmax(beta * grad_batch, dim = -1) 
+             # changed to Weitong's version with softmax
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
             # if early_stopping.stop and guide:
             #     print(f"Early Stopping at {(T-t).item()} >>>>>>>>>>")

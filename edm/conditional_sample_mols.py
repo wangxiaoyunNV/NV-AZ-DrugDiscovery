@@ -5,6 +5,7 @@ import importlib
 import os
 
 import torch
+import torch.nn.functional as F
 import numpy as np
 from tqdm.auto import tqdm
 from optimisers import Adam
@@ -209,9 +210,8 @@ def conditioned_sample(
             if beta != "auto":
                 # the plus sign comes from Eq.7 of
                 # Energy Guided Diffusion for Generating Neurally Exciting Images
-                new_eps_pos = eps_pos + float(beta) * grad_batch / (
-                    1.0 + torch.linalg.norm(grad_batch, axis=-1, keepdims=True)
-                )
+                new_eps_pos = eps_pos - F.softmax(float(beta) * grad_batch, dim = -1)
+                #change to Weitong's softmax
             else:
                 new_eps_pos = energy_optim.step(
                     {"guidance_strength": eps_pos}, {"guidance_strength": grad_batch}

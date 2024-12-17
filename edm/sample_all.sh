@@ -5,9 +5,9 @@ is_float() {
 }
 
 NMOLECULES=16
-BETA=10
-dataset_path="dataset/pdbbind/";
-output_path="evaluation_weighted_guidance";
+BETA=auto
+dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
+output_path="evaluation"
 
 OPTIONS=$(getopt -o g --long use-glide -- "$@")
 # OPTIONS=$(getopt -o g,f: --long use-glide,file: -- "$@")
@@ -50,8 +50,8 @@ fi
 
 #for x in $(seq 1 1); do
 #  x="5zcu";
-for x in $(ls $dataset_path); do
-  n_atoms=$(python src/utils/count_atoms.py $dataset_path/$x/ligand.sdf);
+for x in $(ls dataset/pdbbind); do
+  n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
   echo "----------";
   echo "Generating ligands for protein ${x}";
@@ -62,9 +62,9 @@ for x in $(ls $dataset_path); do
     npy_trj_prefix="${NMOLECULES}_${n_atoms}_${BETA}_000";
     if [ ! -f "${out_path}/${npy_trj_prefix}.npy" ]; then
       if [ "$i" -eq 0 ]; then
-        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "${dataset_path}/${x}"  --n-molecules 16 --n-atoms $n_atoms --output-dir $out_path --beta=10 --guidance-time=$step --device cuda --x0-guidance
+        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules $NMOLECULES --n-atoms $n_atoms --output-dir $out_path --beta=$BETA --guidance-time=$step --device cuda --x0-guidance
       else
-        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "${dataset_path}/${x}"  --n-molecules 16 --n-atoms $n_atoms --output-dir $out_path --beta=10 --guidance-time=$step --device cuda --x0-guidance --xt "${output_path}/${x}/0/16_${n_atoms}_10.00_000_trj.npy"
+        python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules $NMOLECULES --n-atoms $n_atoms --output-dir $out_path --beta=$BETA --guidance-time=$step --device cuda --x0-guidance --xt "${output_path}/${x}/0/${npy_trj_prefix}_trj.npy"
       fi;
       
       # convert clouds to mols 
@@ -73,12 +73,11 @@ for x in $(ls $dataset_path); do
       
       # optimize mols
       echo " --> Optimizing molecules with FF";
-      python src/guidance_plugins/local_minimization.py "${dataset_path}/${x}/protein.pdb" "${out_path}/mols_raw.sdf" "${out_path}/opt_mols_raw.sdf";
+      python src/guidance_plugins/local_minimization.py "dataset/pdbbind/${x}/protein.pdb" "${out_path}/mols_raw.sdf" "${out_path}/opt_mols_raw.sdf";
 
       # keep only largest fragments
       python src/guidance_plugins/utils/remove_fragments.py "${out_path}/mols_raw.sdf" "${out_path}/mols.sdf";
       python src/guidance_plugins/utils/remove_fragments.py "${out_path}/opt_mols_raw.sdf" "${out_path}/opt_mols.sdf";
-
 
       # saving figures
       echo " --> Saving pngs";

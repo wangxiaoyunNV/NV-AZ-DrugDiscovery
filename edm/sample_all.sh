@@ -5,10 +5,12 @@ is_float() {
 }
 
 NMOLECULES=16
-BETA=1.0
+# BETA=100.0
+BETA="10.0"
+
 #dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 dataset_path="../../Datasets/PDBBind"
-output_path="evaluation_final"
+output_path="evaluation_final_test_small_beta_10"
 
 OPTIONS=$(getopt -o g --long use-glide -- "$@")
 # OPTIONS=$(getopt -o g,f: --long use-glide,file: -- "$@")
@@ -49,9 +51,9 @@ if is_float "$BETA"; then
   BETA=$(printf "%.2f" "$BETA")
 fi
 
-# for x in $(seq 1 1); do
-#  x="5zcu";
-for x in $(ls dataset/pdbbind); do
+for x in $(seq 1 1); do
+  x="5zcu";
+#for x in $(ls dataset/pdbbind); do
   n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
   echo "----------";

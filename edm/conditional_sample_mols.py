@@ -210,9 +210,19 @@ def conditioned_sample(
             if beta != "auto":
                 # the plus sign comes from Eq.7 of
                 # Energy Guided Diffusion for Generating Neurally Exciting Images
-                #new_eps_pos = eps_pos - F.softmax(float(beta) * grad_batch, dim = -1)
-                new_eps_pos = eps_pos + float(beta) * grad_batch / torch.clip(torch.linalg.norm(grad_batch, dim=(1,2), keepdims=True), 1e-6)
-                #change to Weitong's softmax
+                # new_eps_pos = eps_pos - F.softmax(float(beta) * grad_batch, dim = -1)
+                grad_batch = grad_batch / torch.clip(torch.linalg.norm(grad_batch, dim=-1, keepdims=True), 1e-6)
+
+                # Weitong's softmax
+                # energy_batch = np.nan_to_num(energy_batch, copy=True, nan=np.inf, posinf=np.inf, neginf=np.inf)
+                # energy_batch = torch.tensor(energy_batch).float().to(grad_batch.device)
+                # smax = torch.softmax(-float(beta)*energy_batch/xt.shape[1], 0)
+                # grad_softmax = torch.diag(smax) - smax[:,None] @ smax[None]
+                # grad_batch = torch.einsum('mn,nkz->mkz', grad_softmax, grad_batch)
+                # End Weitong's softmax
+
+                new_eps_pos = eps_pos + float(beta) * grad_batch
+                # change to 
             else:
                 new_eps_pos = energy_optim.step(
                     {"guidance_strength": eps_pos}, {"guidance_strength": grad_batch}

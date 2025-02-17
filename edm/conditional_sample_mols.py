@@ -86,10 +86,12 @@ class EnergyGuidance:
         )
 
         grad_batch = torch.tensor(grad_batch).float().to(xt.device)
-        grad_batch_shape = grad_batch.shape
-        grad_batch = grad_batch.view(-1, 3, 1)
-        x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
-        grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
+        grad_batch = torch.einsum("abc,abcd->abd", grad_batch, x0_hat_pos_jacob_t)
+        # grad_batch_shape = grad_batch.shape
+        # grad_batch = grad_batch.view(-1, 3, 1)
+        # x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
+        print(grad_batch.shape)
+        # grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
         return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
 
     def get_gradient_xt_guidance(self, xt, x_mask, y, y_mask, t, atom_only):

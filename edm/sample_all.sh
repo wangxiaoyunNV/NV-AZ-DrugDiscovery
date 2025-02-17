@@ -5,8 +5,8 @@ is_float() {
 }
 
 NMOLECULES=16
-# BETA=100.0
-BETA="10.0"
+BETA=5.0
+# BETA="100.0"
 
 #dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 dataset_path="../../Datasets/PDBBind"

@@ -69,7 +69,7 @@ class EnergyGuidance:
             x0_hat_cat,
             x0_hat_pos_jacob,
         ) = self.denoiser.get_output_and_jacobian(xt, y, t, x_mask, y_mask)
-        x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
+        # x0_hat_pos_jacob_t = torch.transpose(x0_hat_pos_jacob, 3, 2)
         x0_cat_mapped = INV_ATOM_DICT[
             x0_hat_cat.argmax(axis=-1, keepdims=True)
             .cpu()
@@ -86,11 +86,13 @@ class EnergyGuidance:
         )
 
         grad_batch = torch.tensor(grad_batch).float().to(xt.device)
-        grad_batch = torch.einsum("abc,abcd->abd", grad_batch, x0_hat_pos_jacob_t)
+        grad_batch = grad_batch.view((len(grad_batch), -1))
+        grad_batch = torch.matmul(grad_batch[:,None], x0_hat_pos_jacob)[:,0]
+        grad_batch = grad_batch.view(x0_hat_pos.shape)
+        # grad_batch = torch.einsum("abc,abcd->abd", grad_batch, x0_hat_pos_jacob_t)
         # grad_batch_shape = grad_batch.shape
         # grad_batch = grad_batch.view(-1, 3, 1)
         # x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
-        print(grad_batch.shape)
         # grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
         return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
 
@@ -200,6 +202,7 @@ def conditioned_sample(
     if beta == "auto":
         energy_optim = Adam(learning_rate=0.1)
     for i in tqdm(range(T - 1, -1, -1)):
+        grad_batch = torch.zeros_like(xt_pos)
         t = torch.from_numpy(np.array([i])).to(device)
         if (t < start_t) and use_guidance:
             # atom_only = (t > start_t // 2).item()
@@ -207,7 +210,7 @@ def conditioned_sample(
             energy_batch, grad_batch, x0_hat_pos, x0_hat_cat = eg.gradient_fn(
                 xt, lig_mask, y, y_mask, t, atom_only=atom_only
             )
-
+           
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
             if beta != "auto":
                 # the plus sign comes from Eq.7 of
@@ -224,7 +227,6 @@ def conditioned_sample(
                 # End Weitong's softmax
 
                 new_eps_pos = eps_pos + float(beta) * grad_batch
-                # change to 
             else:
                 new_eps_pos = energy_optim.step(
                     {"guidance_strength": eps_pos}, {"guidance_strength": grad_batch}
@@ -241,7 +243,11 @@ def conditioned_sample(
         xt_minus_1_cat = ddpm_cat.sample_diffusion_step(
             [x0_hat_cat], xt_cat.long(), t, lig_mask
         )
-        xt_pos = xt_minus_1_pos.float()
+        if start_t <= 0.0:
+            beta_den = 1.0
+        else:
+            beta_den = start_t
+        xt_pos = xt_minus_1_pos.float() # - float(beta) / beta_den * grad_batch
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
 

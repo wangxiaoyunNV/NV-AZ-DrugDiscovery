@@ -1,3 +1,5 @@
+from functools import partial
+
 import numpy as np
 import torch
 
@@ -284,7 +286,7 @@ class EDMPocket(torch.nn.Module):
 
         return [x1, torch.nn.functional.log_softmax(self.atom_project(h1), dim=-1)]
 
-    def get_output_and_jacobian(self, x, yp, t, x_mask, yp_mask):
+    def get_output_and_jacobian_old(self, x, yp, t, x_mask, yp_mask):
         x_pos = torch.clone(x[..., :3]).requires_grad_(True)
         x_cat = x[...,3]
         x_shape = x_pos.shape
@@ -309,6 +311,57 @@ class EDMPocket(torch.nn.Module):
         for i, p in enumerate(self.parameters()):
             p.requires_grad_(require_grad_params[i])
         return y.detach(), y_cat.detach(), x_jacob.view(x_shape + (dim,))
+
+    def get_output_and_jacobian_slow(self, x, yp, t, x_mask, yp_mask):
+        x_pos = torch.clone(x[..., :3]).requires_grad_(True)
+        x_cat = x[...,3]
+        x_shape = x_pos.shape
+        size = x_shape[0]
+        dim = np.prod(x_shape[1:])
+    
+        # Disable the gradient for the model's weights
+        require_grad_params = {}
+        for i, p in enumerate(self.parameters()):
+            require_grad_params[i] = p.requires_grad
+            p.requires_grad_(False)
+        
+        x_jacob = torch.zeros((size, dim, dim), dtype=x.dtype, device=x.device)
+        y, y_cat = self(torch.cat((x_pos, x_cat[...,None]), -1), yp, t, x_mask, yp_mask)
+        yv = y.view(-1, dim).sum(0)
+        for i in range(dim):
+            x_pos.grad = torch.zeros_like(x_pos)
+            yv[i].backward(retain_graph=True)
+            x_jacob[:, i] = x_pos.grad.view(-1, dim)
+    
+        # Enable the gradient for the model's weights
+        for i, p in enumerate(self.parameters()):
+            p.requires_grad_(require_grad_params[i])
+        return y.detach(), y_cat.detach(), x_jacob
+
+    
+    def get_output_and_jacobian(self, x, yp, t, x_mask, yp_mask):
+        x_pos = x[..., :3]
+        x_cat = x[...,3]
+        x_shape = x_pos.shape
+        size = x_shape[0]
+        dim = np.prod(x_shape[1:])
+    
+        # Disable the gradient for the model's weights
+        
+        x_jacob = torch.zeros((size, dim, dim), dtype=x.dtype, device=x.device)
+        with torch.no_grad():
+            y, y_cat = self(torch.cat((x_pos, x_cat[...,None]), -1), yp, t, x_mask, yp_mask)
+            eps = 1e-3
+            e_i = torch.zeros(dim, dtype=x_pos.dtype, device=x.device)
+            for i in range(dim):
+                e_i = e_i * 0.0
+                e_i[i] = eps
+                y_ei_p, _ = self(torch.cat((x_pos + e_i.view((1, -1, 3)), x_cat[...,None]), -1), yp, t, x_mask, yp_mask)
+                # y_ei_m, _ = self(torch.cat((x_pos - e_i.view((1, -1, 3)) , x_cat[...,None]), -1), yp, t, x_mask, yp_mask)
+                # x_jacob[:, i] = ( y_ei_p - y_ei_m).view(size, dim) / ( 2 * eps)
+                x_jacob[:, i] = ( y_ei_p - y).view(size, dim) / eps
+        return y.detach(), y_cat.detach(), x_jacob
+
 
     @classmethod
     def load_from_file(cls, file_path, device: torch.device):

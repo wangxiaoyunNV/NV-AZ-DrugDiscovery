@@ -1,8 +1,9 @@
 from pathlib import Path
 import sys
-
+import numpy as np
 
 pdbs = Path(sys.argv[1]).glob("*")
+steps = {}
 for pdb in pdbs:
     for step in pdb.glob("*"):
         affinities = []
@@ -14,4 +15,10 @@ for pdb in pdbs:
             except:
                 pass
         if len(affinities) > 0:
+            if step.name not in steps:
+                steps[step.name] = []
+            steps[step.name] += affinities
             print(pdb.name, step.name, f"{sum(affinities)/len(affinities):.3f}")
+
+for step in steps:
+    print(step, np.median(steps[step]))

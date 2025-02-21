@@ -4,13 +4,13 @@ is_float() {
   [[ $1 =~ ^-?[0-9]*\.?[0-9]+$ ]]
 }
 
-NMOLECULES=16
-BETA=5.0
+NMOLECULES=4
+BETA=10.0
 # BETA="100.0"
 
 #dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 dataset_path="../../Datasets/PDBBind"
-output_path="evaluation_final_test_small_beta_10"
+output_path="evaluation_final_test_small_beta_1022"
 
 OPTIONS=$(getopt -o g --long use-glide -- "$@")
 # OPTIONS=$(getopt -o g,f: --long use-glide,file: -- "$@")
@@ -52,7 +52,8 @@ if is_float "$BETA"; then
 fi
 
 for x in $(seq 1 1); do
-  x="5zcu";
+  x="6qrd";
+  #x="5zcu";
 #for x in $(ls dataset/pdbbind); do
   n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);
   i=0;
@@ -62,7 +63,7 @@ for x in $(seq 1 1); do
     echo " --> Guidance starting at step: ${step}";
     out_path="${output_path}/${x}/${step}";
     mkdir -p $out_path;
-    npy_trj_prefix="${NMOLECULES}_${n_atoms}_${BETA}_000";
+    npy_trj_prefix="0${NMOLECULES}_${n_atoms}_${BETA}_000";
     if [ ! -f "${out_path}/${npy_trj_prefix}.npy" ]; then
       if [ "$i" -eq 0 ]; then
         python conditional_sample_mols.py --checkpoint checkpoints/conditional_model_updates_487_epochs.ckpt --protein "dataset/pdbbind/${x}"  --n-molecules $NMOLECULES --n-atoms $n_atoms --output-dir $out_path --beta=$BETA --guidance-time=$step --device cuda --x0-guidance

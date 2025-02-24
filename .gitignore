@@ -3,3 +3,5 @@ __pycache__
 edm/analyze_eval.py
 edm/eval.py
 edm/run_eval.sh
+edm/dataset
+edm/dataset.old

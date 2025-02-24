@@ -14,6 +14,7 @@ from src.ddpm import MultiCategoricalDiffusionSampler
 
 from src.guidance_plugins import conditional_forcefield as forcefield
 
+np.set_printoptions(precision=2, suppress=True)
 
 def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
     d_mask = 1 - torch.eye(n_atoms, device=x_t.device)[None]
@@ -62,8 +63,10 @@ class EnergyGuidance:
             self.gradient_fn = self.get_gradient_xt_guidance
         else:
             self.gradient_fn = None
+        self.iterations = 0
+        self.compute_jacob = 10
 
-    def get_gradient_x0_guidance(self, xt, x_mask, y, y_mask, t, atom_only):
+    def get_gradient_x0_guidance_old(self, xt, x_mask, y, y_mask, t, atom_only):
         (
             x0_hat_pos,
             x0_hat_cat,
@@ -89,6 +92,61 @@ class EnergyGuidance:
         grad_batch = grad_batch.view((len(grad_batch), -1))
         grad_batch = torch.matmul(grad_batch[:,None], x0_hat_pos_jacob)[:,0]
         grad_batch = grad_batch.view(x0_hat_pos.shape)
+        # grad_batch = torch.einsum("abc,abcd->abd", grad_batch, x0_hat_pos_jacob_t)
+        # grad_batch_shape = grad_batch.shape
+        # grad_batch = grad_batch.view(-1, 3, 1)
+        # x0_hat_pos_jacob_t = x0_hat_pos_jacob_t.view(-1, 3, 3)
+        # grad_batch = torch.bmm(x0_hat_pos_jacob_t, grad_batch).view(grad_batch_shape)
+        return energy_batch, grad_batch, x0_hat_pos, x0_hat_cat
+
+    
+    def get_gradient_x0_guidance(self, xt, x_mask, y, y_mask, t, atom_only):
+        with torch.no_grad():
+            x0_hat_pos, x0_hat_cat = self.denoiser(xt, y, t, x_mask, y_mask)
+
+        x0_cat_mapped = INV_ATOM_DICT[
+            x0_hat_cat.argmax(axis=-1, keepdims=True)
+            .cpu()
+            .detach()
+            .numpy()
+            .astype(np.int32)
+        ]
+        energy_batch, grad_batch = forcefield.score(
+            x0_hat_pos + self.com,
+            x0_cat_mapped,
+            str(Path(self.protein_path) / "protein.pdb"),
+            atom_only=atom_only,
+            requires_grad=True,
+        )
+        grad_batch = torch.tensor(grad_batch).float().to(xt.device)
+        if torch.abs(grad_batch).sum() > 1e-3:
+            grad_batch = grad_batch.view((len(grad_batch), -1))
+            if (self.iterations % self.compute_jacob) == 0:
+                x_pos = xt[..., :3]
+                x_cat = xt[...,3]
+                x_shape = x_pos.shape
+                size = x_shape[0]
+                dim = np.prod(x_shape[1:])
+                x0_hat_pos_jacob = torch.zeros((size, dim, dim), dtype=xt.dtype, device=xt.device)
+                eps = 1e-3
+                e_i = torch.zeros(dim, dtype=x_pos.dtype, device=x_pos.device)
+                with torch.no_grad():
+                    for i in range(dim):
+                        e_i = e_i * 0.0
+                        e_i[i] = eps
+                        y_ei_p, _ = self.denoiser(torch.cat((x_pos + e_i.view((1, -1, 3)), x_cat[...,None]), -1), y, t, x_mask, y_mask)
+                        x0_hat_pos_jacob[:, :, i] = ( y_ei_p - x0_hat_pos).view(size, dim) / eps
+                self.x0_hat_pos_jacob = x0_hat_pos_jacob
+            else:
+                x0_hat_pos_jacob = self.x0_hat_pos_jacob
+
+            self.iterations += 1
+            
+            grad_batch = torch.matmul(grad_batch[:,None], x0_hat_pos_jacob)[:,0]
+            grad_batch = grad_batch.view(x0_hat_pos.shape)
+        else:
+            if self.iterations > 0:
+                self.iterations += 1
         # grad_batch = torch.einsum("abc,abcd->abd", grad_batch, x0_hat_pos_jacob_t)
         # grad_batch_shape = grad_batch.shape
         # grad_batch = grad_batch.view(-1, 3, 1)
@@ -211,7 +269,7 @@ def conditioned_sample(
                 xt, lig_mask, y, y_mask, t, atom_only=atom_only
             )
            
-            eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
+            # eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
             if beta != "auto":
                 # the plus sign comes from Eq.7 of
                 # Energy Guided Diffusion for Generating Neurally Exciting Images
@@ -226,13 +284,13 @@ def conditioned_sample(
                 # grad_batch = torch.einsum('mn,nkz->mkz', grad_softmax, grad_batch)
                 # End Weitong's softmax
 
-                new_eps_pos = eps_pos + float(beta) * grad_batch
+                # new_eps_pos = eps_pos + float(beta) * grad_batch
             else:
                 new_eps_pos = energy_optim.step(
                     {"guidance_strength": eps_pos}, {"guidance_strength": grad_batch}
                 )["guidance_strength"]
 
-            x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
+            # x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
         else:
             with torch.no_grad():
                 x0_hat_pos, x0_hat_cat = denoiser(xt, y, t, lig_mask, y_mask)
@@ -247,7 +305,9 @@ def conditioned_sample(
             beta_den = 1.0
         else:
             beta_den = start_t
-        xt_pos = xt_minus_1_pos.float() # - float(beta) / beta_den * grad_batch
+        # xt_pos = xt_minus_1_pos.float() - float(beta) / beta_den * grad_batch
+        xt_pos = xt_minus_1_pos.float() - 0.1 * grad_batch
+        
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)
 

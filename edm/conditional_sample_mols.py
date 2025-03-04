@@ -255,10 +255,16 @@ def conditioned_sample(
         guidance_trj.trajectory = [trj for trj in trj[: T - start_t + 1]]
         T = start_t
 
+    prev_x_t_minus_1, prev_grad = None, None
+
     lig_mask = torch.zeros((n_examples, n_atoms), dtype=torch.bool, device=device)
     eg = EnergyGuidance(denoiser, protein, com, "x0" if guidance_on_x0 else "xt")
     if beta == "auto":
         energy_optim = Adam(learning_rate=0.1)
+
+
+    adaptive_betas = torch.zeros(n_examples, dtype=torch.float32, device=device)
+    
     for i in tqdm(range(T - 1, -1, -1)):
         grad_batch = torch.zeros_like(xt_pos)
         t = torch.from_numpy(np.array([i])).to(device)
@@ -270,11 +276,11 @@ def conditioned_sample(
             )
            
             # eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
-            if beta != "auto":
+            # if beta != "auto":
                 # the plus sign comes from Eq.7 of
                 # Energy Guided Diffusion for Generating Neurally Exciting Images
                 # new_eps_pos = eps_pos - F.softmax(float(beta) * grad_batch, dim = -1)
-                grad_batch = grad_batch / torch.clip(torch.linalg.norm(grad_batch, dim=(-2,-1), keepdims=True), 1e-6)
+                # grad_batch = grad_batch / torch.clip(torch.linalg.norm(grad_batch, dim=(-2,-1), keepdims=True), 1e-6)
 
                 # Weitong's softmax
                 # energy_batch = np.nan_to_num(energy_batch, copy=True, nan=np.inf, posinf=np.inf, neginf=np.inf)
@@ -285,10 +291,10 @@ def conditioned_sample(
                 # End Weitong's softmax
 
                 # new_eps_pos = eps_pos + float(beta) * grad_batch
-            else:
-                new_eps_pos = energy_optim.step(
-                    {"guidance_strength": eps_pos}, {"guidance_strength": grad_batch}
-                )["guidance_strength"]
+            # else:
+            #     new_eps_pos = energy_optim.step(
+            #         {"guidance_strength": eps_pos}, {"guidance_strength": grad_batch}
+            #    )["guidance_strength"]
 
             # x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
         else:
@@ -305,7 +311,34 @@ def conditioned_sample(
             beta_den = 1.0
         else:
             beta_den = start_t
-        xt_pos = xt_minus_1_pos.float() - float(beta) / beta_den * grad_batch
+
+
+        if (prev_grad is None) and (prev_x_t_minus_1 is None):
+            grad_mask = torch.sum(torch.abs(grad_batch), dim=(-1,-2)) > 1e-3
+            if torch.any(grad_mask):
+                prev_grad = torch.clone(grad_batch)
+                prev_x_t_minus_1 = torch.clone(xt_minus_1_pos.float())
+        else:
+            prev_grad_mask = torch.sum(torch.abs(prev_grad), dim=(-1,-2)) > 1e-3
+            grad_mask = torch.sum(torch.abs(grad_batch), dim=(-1,-2)) > 1e-3
+            diff_x = xt_minus_1_pos.float() - prev_x_t_minus_1
+            diff_g = grad_batch - prev_grad
+            num = torch.sum(diff_x * diff_x, dim=(-1,-2))
+            den = torch.sum(diff_x * diff_g, dim=(-1,-2))
+            den = torch.clip(den, min=1e-3)
+            bb1 = num / den
+            adaptive_betas = torch.clip(bb1, max=0.1)
+            adaptive_betas[~torch.logical_and(grad_mask, prev_grad_mask)] = 0.0
+            prev_grad = torch.clone(grad_batch) * grad_mask[:, None, None]
+            prev_x_t_minus_1 = torch.clone(xt_minus_1_pos.float())
+            
+            
+        # xt_pos = xt_minus_1_pos.float() - float(beta) / beta_den * grad_batch
+        # print(adaptive_betas)
+        xt_pos = xt_minus_1_pos.float() - adaptive_betas[:, None, None] * grad_batch / torch.clip(torch.linalg.norm(grad_batch, dim=(-2,-1), keepdims=True), 1e-6)
+        
+
+        
         # xt_pos = xt_minus_1_pos.float() - 0.1 * grad_batch
         
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)

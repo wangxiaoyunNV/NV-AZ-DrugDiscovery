@@ -10,7 +10,7 @@ BETA=10.0
 
 #dataset_path="../../../Datasets/PDBBindOriginalCleaned/cleaned_dataset";
 dataset_path="../../Datasets/PDBBind"
-output_path="generated_250224"
+output_path="generated_250303_bb"
 
 OPTIONS=$(getopt -o g --long use-glide -- "$@")
 # OPTIONS=$(getopt -o g,f: --long use-glide,file: -- "$@")
@@ -51,8 +51,8 @@ if is_float "$BETA"; then
   BETA=$(printf "%.2f" "$BETA")
 fi
 
-#for x in $(seq 1 1); do
-  # x="5zcu";
+# for x in $(seq 1 1); do
+#  x="5zcu";
 #  x="6qrd";
 for x in $(ls dataset/pdbbind); do
   n_atoms=$(python src/utils/count_atoms.py dataset/pdbbind/$x/ligand.sdf);

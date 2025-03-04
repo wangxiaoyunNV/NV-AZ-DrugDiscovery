@@ -305,8 +305,8 @@ def conditioned_sample(
             beta_den = 1.0
         else:
             beta_den = start_t
-        # xt_pos = xt_minus_1_pos.float() - float(beta) / beta_den * grad_batch
-        xt_pos = xt_minus_1_pos.float() - 0.1 * grad_batch
+        xt_pos = xt_minus_1_pos.float() - float(beta) / beta_den * grad_batch
+        # xt_pos = xt_minus_1_pos.float() - 0.1 * grad_batch
         
         xt_cat = xt_minus_1_cat[0].argmax(axis=-1, keepdims=True)
         xt = torch.cat((xt_pos, xt_cat.float()), dim=-1)

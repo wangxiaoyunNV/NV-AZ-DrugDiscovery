@@ -1,0 +1,17 @@
+name: edm
+channels:
+  - conda-forge
+  - pytorch
+  - defaults
+dependencies:
+  - python=3.11
+  - openbabel
+  - numpy>=1.24.0
+  - pyyaml>=6.0.0
+  - tqdm>=4.60.0
+  - rdkit>=2023.0.0
+  - pytorch>=2.0.0
+  - pip
+  - pip:
+    - torch --index-url https://download.pytorch.org/whl/cu121
+    - func-timeout 

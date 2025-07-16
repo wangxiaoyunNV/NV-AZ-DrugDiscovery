@@ -1,7 +1,39 @@
 ## Installation
-Create your conda environment or similar and install openbabel 3.1.1. 
+
+### Quick Install (Recommended)
+```bash
+# Create and activate conda environment
+conda create -n edm python=3.11
+conda activate edm
+
+# Install all dependencies
+python install_dependencies.py
 ```
-$ pip install -r requirements.txt
+
+### Alternative Installation Methods
+
+#### Method 1: Shell script
+```bash
+chmod +x install_requirements.sh
+./install_requirements.sh
+```
+
+#### Method 2: Conda environment file
+```bash
+conda env create -f environment.yml
+conda activate edm
+```
+
+#### Method 3: Manual installation
+```bash
+# Install OpenBabel via conda
+conda install -c conda-forge openbabel
+
+# Install Python packages
+pip install numpy>=1.24.0 PyYAML>=6.0.0 tqdm>=4.60.0 rdkit>=2023.0.0
+
+# Install PyTorch with CUDA support
+pip install torch --index-url https://download.pytorch.org/whl/cu121
 ```
 
 ## How to install openbabel

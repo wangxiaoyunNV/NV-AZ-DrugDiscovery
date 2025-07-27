@@ -428,7 +428,8 @@ if __name__ == "__main__":
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
 
     beta_repr = "auto" if args.beta == "auto" else f"{float(args.beta):.2f}"
-    out_fn_prefix = f"{n_mols:02d}_{n_atoms:02d}_{beta_repr}"
+    guidance_time_repr = f"{args.guidance_time:03d}" if args.guidance_time > 0 else "000"
+    out_fn_prefix = f"conditional_{n_mols:02d}_{n_atoms:02d}_{beta_repr}_{guidance_time_repr}"
     fn_count = 0
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1

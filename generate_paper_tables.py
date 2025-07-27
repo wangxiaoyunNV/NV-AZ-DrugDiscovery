@@ -138,12 +138,22 @@ def get_strain_energy(ligand_path):
 
 
 def get_interaction_count(ligand_path):
-    interaction_fp = ligand_path.parent / "interactions.csv"
-    try:
-        inter_df = pd.read_csv(interaction_fp)
-        return {"interaction_count": sum(inter_df["interactions"].values)}
-    except BaseException:
-        return {"interaction_count": 0}
+    # Try different possible interaction file names
+    possible_files = [
+        ligand_path.parent / "interactions.csv",
+        ligand_path.parent / "mols_interactions.csv",
+        ligand_path.parent / "opt_mols_interactions.csv"
+    ]
+    
+    for interaction_fp in possible_files:
+        if interaction_fp.exists():
+            try:
+                inter_df = pd.read_csv(interaction_fp)
+                return {"interaction_count": sum(inter_df["interactions"].values)}
+            except BaseException:
+                continue
+    
+    return {"interaction_count": 0}
 
 
 def get_posebuster(ligand_path):

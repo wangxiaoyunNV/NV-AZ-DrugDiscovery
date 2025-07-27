@@ -108,12 +108,12 @@ done
 echo "=== Comparing Results ==="
 
 if [ -f "../generate_paper_tables.py" ]; then
-    echo "Analyzing Vina scores and interactions..."
+    echo "Analyzing Vina scores, molecular quality metrics, and interactions..."
     python -c "
 from pathlib import Path
 import sys
 sys.path.append('..')
-from generate_paper_tables import get_vina_score, get_interaction_count
+from generate_paper_tables import get_vina_score, get_qed, get_posebuster, get_better_than_native, get_interaction_count, get_strain_energy
 import numpy as np
 
 results = {}
@@ -123,39 +123,93 @@ for name in ['unconditional_noguidance_40atoms', 'unconditional_guidance_40atoms
     opt_mols_path = Path(f'raw_mols/{name}/opt_mols.sdf')
     
     if mols_path.exists():
+        # Vina scores
         vina_results = get_vina_score(mols_path)
         opt_vina_results = get_vina_score(opt_mols_path)
+        
+        # Molecular quality metrics
+        qed_results = get_qed(mols_path)
+        pb_results = get_posebuster(mols_path)
+        btn_results = get_better_than_native(mols_path, Path('../dataset/pdbbind'))
         interaction_results = get_interaction_count(mols_path)
+        strain_results = get_strain_energy(mols_path)
         
         results[name] = {
             'raw_vina': vina_results,
             'opt_vina': opt_vina_results,
-            'interactions': interaction_results
+            'qed': qed_results,
+            'posebuster': pb_results,
+            'better_than_native': btn_results,
+            'interactions': interaction_results,
+            'strain_energy': strain_results
         }
         
         print(f'\\n{name}:')
+        
+        # Vina scores
         if vina_results['scores']:
             scores = np.array(vina_results['scores'])
             print(f'  Raw Vina - Mean: {np.mean(scores):.3f}, Median: {np.median(scores):.3f}, Neg ratio: {vina_results[\"neg_ratio\"]:.3f}')
         if opt_vina_results['scores']:
             opt_scores = np.array(opt_vina_results['scores'])
             print(f'  Opt Vina - Mean: {np.mean(opt_scores):.3f}, Median: {np.median(opt_scores):.3f}, Neg ratio: {opt_vina_results[\"neg_ratio\"]:.3f}')
+        
+        # QED (Quantitative Estimate of Drug-likeness)
+        if qed_results['qeds']:
+            qed_mean = np.mean(qed_results['qeds'])
+            print(f'  QED: {qed_mean:.3f}')
+        
+        # PBR (PoseBuster Pass Ratio)
+        pbr_ratio = pb_results['pbr'] / max(1, qed_results['protein_counter'] * 10) * 100
+        print(f'  PBR: {pbr_ratio:.1f}%')
+        
+        # BNC (Better-than-Native Count)
+        print(f'  BNC: {btn_results[\"btn_count\"]}')
+        
+        # Valid ratio
+        if qed_results['protein_counter'] > 0:
+            valid_ratio = len(qed_results['qeds']) / (qed_results['protein_counter'] * 10) * 100
+            print(f'  Valid: {valid_ratio:.1f}%')
+        
+        # Interactions
         print(f'  Interactions: {interaction_results[\"interaction_count\"]}')
+        
+        # Strain energy
+        if strain_results['strain_energy']:
+            strain_mean = np.nanmean(strain_results['strain_energy'])
+            print(f'  Strain Energy: {strain_mean:.3f}')
     else:
         print(f'\\n{name}: Files not found')
 
 print('\\n=== Summary ===')
-print('Best performing molecules (lower Vina scores are better):')
-best_score = float('inf')
-best_name = ''
+print('Best performing molecules:')
+print('Vina scores (lower is better):')
+best_vina_score = float('inf')
+best_vina_name = ''
+
+print('Molecular quality metrics:')
 for name, data in results.items():
     if data['opt_vina']['scores']:
-        score = np.mean(data['opt_vina']['scores'])
-        if score < best_score:
-            best_score = score
-            best_name = name
-        print(f'  {name}: {score:.3f}')
-print(f'\\nBest: {best_name} with mean Vina score: {best_score:.3f}')
+        vina_score = np.mean(data['opt_vina']['scores'])
+        if vina_score < best_vina_score:
+            best_vina_score = vina_score
+            best_vina_name = name
+        print(f'  {name}:')
+        print(f'    Vina: {vina_score:.3f}')
+        
+        if data['qed']['qeds']:
+            qed_mean = np.mean(data['qed']['qeds'])
+            print(f'    QED: {qed_mean:.3f}')
+        
+        if data['interactions']['interaction_count']:
+            print(f'    Interactions: {data[\"interactions\"][\"interaction_count\"]}')
+        
+        if data['strain_energy']['strain_energy']:
+            strain_mean = np.nanmean(data['strain_energy']['strain_energy'])
+            print(f'    Strain Energy: {strain_mean:.3f}')
+
+if best_vina_name:
+    print(f'\\nBest Vina: {best_vina_name} with mean score: {best_vina_score:.3f}')
 "
 else
     echo "Warning: generate_paper_tables.py not found. Results saved to files."

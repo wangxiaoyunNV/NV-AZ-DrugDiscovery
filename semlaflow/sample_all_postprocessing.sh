@@ -4,7 +4,7 @@ is_float() {
   [[ $1 =~ ^-?[0-9]*\.?[0-9]+$ ]]
 }
 
-dataset_path="../../Datasets/PDBBind"
+dataset_path="../edm/dataset/pdbbind"
 output_path="./results/guidance"
 
 OPTIONS=$(getopt -o g --long use-glide -- "$@")
@@ -51,11 +51,16 @@ for x in ${test[@]}; do
   
   # optimize mols
   echo " --> Optimizing molecules with FF";
-  # cp $out_path/generated_mols.sdf $out_path/mols_raw.sdf
-  # python  postoptimization.py "${dataset_path}/${x}/protein.pdb" "${out_path}/mols_raw.sdf" "${out_path}/opt_mols_raw.sdf";
+  echo "   - Copying generated_mols.sdf to mols_raw.sdf...";
+  cp $out_path/generated_mols.sdf $out_path/mols_raw.sdf
+  echo "   - Running postoptimization.py...";
+  python  postoptimization.py "${dataset_path}/${x}/protein.pdb" "${out_path}/mols_raw.sdf" "${out_path}/opt_mols_raw.sdf";
+  echo "   - Optimization complete.";
   
   # keep only largest fragments
+  echo "   - Removing fragments from mols_raw.sdf...";
   python src/guidance_plugins/utils/remove_fragments.py "${out_path}/mols_raw.sdf" "${out_path}/mols.sdf";
+  echo "   - Removing fragments from opt_mols_raw.sdf...";
   python src/guidance_plugins/utils/remove_fragments.py "${out_path}/opt_mols_raw.sdf" "${out_path}/opt_mols.sdf";
 
   # saving figures

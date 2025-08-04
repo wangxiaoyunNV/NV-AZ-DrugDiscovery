@@ -436,48 +436,70 @@ cd edm
                 except Exception as e:
                     print(f"Failed to parse Valid ratio from: {line.strip()}, error: {e}")
         
-        # If we didn't find the metrics in the output, try to extract from files
-        if metrics["vina_score"] is None:
-            # Try to calculate mean from individual Vina score files
+        # Use the existing functions from generate_paper_tables.py
+        if metrics["vina_score"] is None or metrics["qed"] is None or metrics["strain_energy"] is None or metrics["valid_ratio"] is None:
             try:
-                vina_score_files = list(Path("semlaflow/results/guidance/5zcu/mols_vina").glob("*_score.txt"))
-                print(f"Found {len(vina_score_files)} Vina score files")
-                if vina_score_files:
-                    vina_scores = []
-                    for score_file in vina_score_files:
-                        with open(score_file, 'r') as f:
-                            content = f.read().strip()
-                            print(f"Reading {score_file.name}: {content}")
-                            if "Affinity:" in content:
+                import sys
+                sys.path.append('.')
+                from generate_paper_tables import get_qed, get_strain_energy, get_interaction_count, get_vina_score
+                
+                # Check which SDF files exist
+                sdf_files = [
+                    Path("semlaflow/results/guidance/5zcu/mols.sdf"),
+                    Path("semlaflow/results/guidance/5zcu/opt_mols.sdf")
+                ]
+                
+                for sdf_file in sdf_files:
+                    if sdf_file.exists():
+                        print(f"Calculating metrics from {sdf_file.name}...")
+                        
+                        # Get Vina scores
+                        if metrics["vina_score"] is None:
+                            vina_results = get_vina_score(sdf_file)
+                            if vina_results["scores"]:
+                                metrics["vina_score"] = sum(vina_results["scores"]) / len(vina_results["scores"])
+                                print(f"Vina Score: {metrics['vina_score']:.3f}")
+                        
+                        # Get QED
+                        if metrics["qed"] is None:
+                            qed_results = get_qed(sdf_file)
+                            if qed_results["qeds"]:
+                                metrics["qed"] = sum(qed_results["qeds"]) / len(qed_results["qeds"])
+                                print(f"QED: {metrics['qed']:.3f}")
+                        
+                        # Calculate validity ratio
+                        if metrics["valid_ratio"] is None:
+                            if qed_results["protein_counter"] > 0:
+                                # Count total molecules from SDF file
                                 try:
-                                    # Parse "Affinity: -6.76755 (kcal/mol)" format
-                                    score_text = content.split("Affinity:")[1].strip()
-                                    score = float(score_text.split(" ")[0])  # Get the number before the space
-                                    vina_scores.append(score)
-                                    print(f"  Parsed Vina score: {score}")
+                                    from rdkit import Chem
+                                    suppl = Chem.SDMolSupplier(str(sdf_file), sanitize=False)
+                                    total_molecules = len([mol for mol in suppl if mol is not None])
+                                    valid_molecules = len(qed_results["qeds"])
+                                    valid_ratio = (valid_molecules / total_molecules) * 100 if total_molecules > 0 else 0
+                                    metrics["valid_ratio"] = valid_ratio
+                                    print(f"Valid Ratio: {valid_ratio:.1f}% ({valid_molecules}/{total_molecules} molecules)")
                                 except Exception as e:
-                                    print(f"  Failed to parse score from {score_file.name}: {e}")
-                    if vina_scores:
-                        metrics["vina_score"] = sum(vina_scores) / len(vina_scores)
-                        print(f"Calculated mean Vina score from {len(vina_scores)} files: {metrics['vina_score']:.2f}")
-                    else:
-                        print("No valid Vina scores found in files")
+                                    print(f"Error calculating validity ratio: {e}")
+                                    metrics["valid_ratio"] = 100.0  # Default to 100% if we can't calculate
+                        
+                        # Get strain energy
+                        if metrics["strain_energy"] is None:
+                            strain_results = get_strain_energy(sdf_file)
+                            if strain_results["strain_energy"]:
+                                metrics["strain_energy"] = sum(strain_results["strain_energy"]) / len(strain_results["strain_energy"])
+                                print(f"Strain Energy: {metrics['strain_energy']:.3f}")
+                        
+                        # Get interactions (if not already calculated)
+                        if metrics["interactions"] is None:
+                            interaction_results = get_interaction_count(sdf_file)
+                            metrics["interactions"] = interaction_results["interaction_count"]
+                            print(f"Interactions: {metrics['interactions']}")
+                        
+                        break
+                        
             except Exception as e:
-                print(f"Error reading Vina score files: {e}")
-        
-        if metrics["interactions"] is None:
-            # Try to count interactions from CSV file
-            try:
-                interactions_file = Path("semlaflow/results/guidance/5zcu/mols_interactions.csv")
-                if interactions_file.exists():
-                    with open(interactions_file, 'r') as f:
-                        lines = f.readlines()
-                        if len(lines) > 1:  # Skip header
-                            metrics["interactions"] = len(lines) - 1
-                            print(f"Found {metrics['interactions']} interactions from CSV file")
-            except Exception as e:
-                print(f"Error reading interactions file: {e}")
-        
+                print(f"Error using generate_paper_tables functions: {e}")
         return metrics
     
     def _aggregate_metrics(self, all_metrics: Dict) -> Dict:

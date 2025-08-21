@@ -243,35 +243,63 @@ class MolecularEvaluator:
             return self._evaluate_edm(path)
     
     def _evaluate_edm(self, path: Path) -> Dict:
-        """Evaluate EDM files."""
-        eval_path = Path("edm/raw_mols")
-        files = list(eval_path.glob("*.npy"))
+        """Evaluate EDM files by running the analysis script."""
+        print("Running EDM analysis script...")
+        print("You should see progress updates below:")
+        print("-" * 50)
         
-        if not files:
-            raise ValueError(f"No generated files found in {eval_path}")
+        # Create a temporary analysis script
+        analysis_script = f"""
+#!/bin/bash
+cd edm
+./analyze_all_generated_molecules.sh
+"""
         
-        print(f"Found {len(files)} EDM files to evaluate: {[f.name for f in files]}")
+        # Execute the analysis and capture output while showing it in real-time
+        process = subprocess.Popen(["bash", "-c", analysis_script], 
+                                 stdout=subprocess.PIPE, 
+                                 stderr=subprocess.STDOUT,
+                                 text=True, cwd=".")
         
-        # Evaluate each file and combine results
-        all_metrics = {}
-        for file_path in files:
-            file_metrics = self._evaluate_edm_file(file_path)
-            all_metrics[file_path.name] = file_metrics
+        # Collect output while showing it in real-time
+        output_lines = []
+        while True:
+            line = process.stdout.readline()
+            if not line and process.poll() is not None:
+                break
+            if line:
+                print(line.rstrip())  # Show in real-time
+                output_lines.append(line.rstrip())
         
-        # Aggregate metrics across all files
-        return self._aggregate_metrics(all_metrics)
+        result_code = process.poll()
+        
+        if result_code != 0:
+            print(f"EDM analysis failed with return code {result_code}")
+            # Return empty metrics if analysis fails
+            return {
+                "vina_score": None,
+                "qed": None,
+                "interactions": None,
+                "strain_energy": None,
+                "valid_ratio": None
+            }
+        
+        # EDM script outputs metrics directly, so we can extract them from the output
+        return self._extract_edm_metrics(output_lines)
     
     def _evaluate_semlaflow(self, path: Path) -> Dict:
-        """Evaluate SemlaFlow files by running the analysis script once."""
+        """Evaluate SemlaFlow files by running the analysis script."""
         print("Running SemlaFlow analysis script...")
         print("You should see progress updates below:")
         print("-" * 50)
+        
         analysis_script = f"""
 #!/bin/bash
 cd semlaflow
 ./sample_all_postprocessing.sh
 """
-        # Run the script and capture output while also showing it
+        
+        # Execute the analysis and capture output while showing it in real-time
         process = subprocess.Popen(["bash", "-c", analysis_script], 
                                  stdout=subprocess.PIPE, 
                                  stderr=subprocess.STDOUT,
@@ -300,35 +328,11 @@ cd semlaflow
                 "valid_ratio": None
             }
         
-        # Parse the captured output to extract metrics
-        captured_output = '\n'.join(output_lines)
-        return self._parse_semlaflow_output(captured_output)
+        # SemlaFlow script now outputs metrics directly, so we can extract them
+        return self._extract_semlaflow_metrics(output_lines)
     
-    def _evaluate_edm_file(self, file_path: Path) -> Dict:
-        """Evaluate an EDM-generated file."""
-        
-        # Create a temporary analysis script
-        analysis_script = f"""
-#!/bin/bash
-cd edm
-./analyze_all_generated_molecules.sh
-"""
-        
-        # Execute the analysis
-        result = subprocess.run(["bash", "-c", analysis_script], 
-                              capture_output=True, text=True, cwd=".")
-        
-        if result.returncode != 0:
-            raise RuntimeError(f"EDM evaluation failed: {result.stderr}")
-        
-        # Parse the output to extract metrics
-        return self._parse_edm_output(result.stdout)
-    
-
-    
-    def _parse_edm_output(self, output: str) -> Dict:
-        """Parse EDM evaluation output."""
-        
+    def _extract_edm_metrics(self, output_lines: List[str]) -> Dict:
+        """Extract metrics from EDM script output."""
         metrics = {
             "vina_score": None,
             "qed": None,
@@ -337,9 +341,8 @@ cd edm
             "valid_ratio": None
         }
         
-        # Extract metrics from the output
-        lines = output.split('\n')
-        for line in lines:
+        # EDM script outputs metrics in a specific format
+        for line in output_lines:
             if "Vina - Mean:" in line:
                 try:
                     vina_score = float(line.split("Mean:")[1].split(",")[0].strip())
@@ -373,9 +376,8 @@ cd edm
         
         return metrics
     
-    def _parse_semlaflow_output(self, output: str) -> Dict:
-        """Parse SemlaFlow evaluation output."""
-        
+    def _extract_semlaflow_metrics(self, output_lines: List[str]) -> Dict:
+        """Extract metrics from SemlaFlow script output."""
         metrics = {
             "vina_score": None,
             "qed": None,
@@ -384,158 +386,40 @@ cd edm
             "valid_ratio": None
         }
         
-        # Extract metrics from the output using the same pattern as EDM
-        if output is None:
-            print("No output captured from analysis script")
-            return metrics
-            
-        lines = output.split('\n')
-        print(f"Parsing {len(lines)} lines of output...")
-        print("First 10 lines of output:")
-        for i, line in enumerate(lines[:10]):
-            print(f"  {i}: {line}")
-        for i, line in enumerate(lines):
+        # SemlaFlow script outputs metrics in a different format than EDM
+        for line in output_lines:
             if "Vina - Mean:" in line:
-                print(f"Found Vina line {i}: {line.strip()}")
                 try:
                     vina_score = float(line.split("Mean:")[1].split(",")[0].strip())
                     metrics["vina_score"] = vina_score
-                    print(f"Parsed Vina score: {vina_score}")
-                except Exception as e:
-                    print(f"Failed to parse Vina score from: {line.strip()}, error: {e}")
+                except:
+                    pass
             elif "QED:" in line:
-                print(f"Found QED line {i}: {line.strip()}")
                 try:
                     qed = float(line.split("QED:")[1].strip())
                     metrics["qed"] = qed
-                    print(f"Parsed QED: {qed}")
-                except Exception as e:
-                    print(f"Failed to parse QED from: {line.strip()}, error: {e}")
+                except:
+                    pass
             elif "Interactions:" in line:
-                print(f"Found Interactions line {i}: {line.strip()}")
                 try:
                     interactions = int(line.split("Interactions:")[1].strip())
                     metrics["interactions"] = interactions
-                    print(f"Parsed Interactions: {interactions}")
-                except Exception as e:
-                    print(f"Failed to parse Interactions from: {line.strip()}, error: {e}")
+                except:
+                    pass
             elif "Strain Energy:" in line:
-                print(f"Found Strain Energy line {i}: {line.strip()}")
                 try:
                     strain_energy = float(line.split("Strain Energy:")[1].strip())
                     metrics["strain_energy"] = strain_energy
-                    print(f"Parsed Strain Energy: {strain_energy}")
-                except Exception as e:
-                    print(f"Failed to parse Strain Energy from: {line.strip()}, error: {e}")
+                except:
+                    pass
             elif "Valid:" in line:
-                print(f"Found Valid line {i}: {line.strip()}")
                 try:
                     valid_ratio = float(line.split("Valid:")[1].split("%")[0].strip())
                     metrics["valid_ratio"] = valid_ratio
-                    print(f"Parsed Valid ratio: {valid_ratio}")
-                except Exception as e:
-                    print(f"Failed to parse Valid ratio from: {line.strip()}, error: {e}")
+                except:
+                    pass
         
-        # Use the existing functions from generate_paper_tables.py
-        if metrics["vina_score"] is None or metrics["qed"] is None or metrics["strain_energy"] is None or metrics["valid_ratio"] is None:
-            try:
-                import sys
-                sys.path.append('.')
-                from generate_paper_tables import get_qed, get_strain_energy, get_interaction_count, get_vina_score
-                
-                # Check which SDF files exist
-                sdf_files = [
-                    Path("semlaflow/results/guidance/5zcu/mols.sdf"),
-                    Path("semlaflow/results/guidance/5zcu/opt_mols.sdf")
-                ]
-                
-                for sdf_file in sdf_files:
-                    if sdf_file.exists():
-                        print(f"Calculating metrics from {sdf_file.name}...")
-                        
-                        # Get Vina scores
-                        if metrics["vina_score"] is None:
-                            vina_results = get_vina_score(sdf_file)
-                            if vina_results["scores"]:
-                                metrics["vina_score"] = sum(vina_results["scores"]) / len(vina_results["scores"])
-                                print(f"Vina Score: {metrics['vina_score']:.3f}")
-                        
-                        # Get QED
-                        if metrics["qed"] is None:
-                            qed_results = get_qed(sdf_file)
-                            if qed_results["qeds"]:
-                                metrics["qed"] = sum(qed_results["qeds"]) / len(qed_results["qeds"])
-                                print(f"QED: {metrics['qed']:.3f}")
-                        
-                        # Calculate validity ratio
-                        if metrics["valid_ratio"] is None:
-                            if qed_results["protein_counter"] > 0:
-                                # Count total molecules from SDF file
-                                try:
-                                    from rdkit import Chem
-                                    suppl = Chem.SDMolSupplier(str(sdf_file), sanitize=False)
-                                    total_molecules = len([mol for mol in suppl if mol is not None])
-                                    valid_molecules = len(qed_results["qeds"])
-                                    valid_ratio = (valid_molecules / total_molecules) * 100 if total_molecules > 0 else 0
-                                    metrics["valid_ratio"] = valid_ratio
-                                    print(f"Valid Ratio: {valid_ratio:.1f}% ({valid_molecules}/{total_molecules} molecules)")
-                                except Exception as e:
-                                    print(f"Error calculating validity ratio: {e}")
-                                    metrics["valid_ratio"] = 100.0  # Default to 100% if we can't calculate
-                        
-                        # Get strain energy
-                        if metrics["strain_energy"] is None:
-                            strain_results = get_strain_energy(sdf_file)
-                            if strain_results["strain_energy"]:
-                                metrics["strain_energy"] = sum(strain_results["strain_energy"]) / len(strain_results["strain_energy"])
-                                print(f"Strain Energy: {metrics['strain_energy']:.3f}")
-                        
-                        # Get interactions (if not already calculated)
-                        if metrics["interactions"] is None:
-                            interaction_results = get_interaction_count(sdf_file)
-                            metrics["interactions"] = interaction_results["interaction_count"]
-                            print(f"Interactions: {metrics['interactions']}")
-                        
-                        break
-                        
-            except Exception as e:
-                print(f"Error using generate_paper_tables functions: {e}")
         return metrics
-    
-    def _aggregate_metrics(self, all_metrics: Dict) -> Dict:
-        """Aggregate metrics across multiple files."""
-        
-        aggregated = {
-            "vina_scores": [],
-            "qed_scores": [],
-            "interaction_counts": [],
-            "strain_energies": [],
-            "valid_ratios": []
-        }
-        
-        for file_metrics in all_metrics.values():
-            if file_metrics["vina_score"] is not None:
-                aggregated["vina_scores"].append(file_metrics["vina_score"])
-            if file_metrics["qed"] is not None:
-                aggregated["qed_scores"].append(file_metrics["qed"])
-            if file_metrics["interactions"] is not None:
-                aggregated["interaction_counts"].append(file_metrics["interactions"])
-            if file_metrics["strain_energy"] is not None:
-                aggregated["strain_energies"].append(file_metrics["strain_energy"])
-            if file_metrics["valid_ratio"] is not None:
-                aggregated["valid_ratios"].append(file_metrics["valid_ratio"])
-        
-        # Calculate summary statistics
-        summary = {
-            "num_files": len(all_metrics),
-            "mean_vina_score": np.mean(aggregated["vina_scores"]) if aggregated["vina_scores"] else None,
-            "mean_qed": np.mean(aggregated["qed_scores"]) if aggregated["qed_scores"] else None,
-            "total_interactions": sum(aggregated["interaction_counts"]) if aggregated["interaction_counts"] else None,
-            "mean_strain_energy": np.mean(aggregated["strain_energies"]) if aggregated["strain_energies"] else None,
-            "mean_valid_ratio": np.mean(aggregated["valid_ratios"]) if aggregated["valid_ratios"] else None
-        }
-        
-        return summary
 
 
 # Convenience functions for the unified interface
@@ -557,7 +441,7 @@ def generate(model_config: Union[Dict, str],
     n_atoms : int
         Number of atoms in each generated molecule.
     use_guidance : bool, optional
-        Whether to use guidance during generation. Default is False.
+        Whether to use energy guidance during generation. Default is False.
     protein_path : str or None, optional
         Path to the protein structure file to condition generation on. Default is None.
     model_type : str, optional

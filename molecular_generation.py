@@ -252,7 +252,7 @@ class MolecularEvaluator:
         analysis_script = f"""
 #!/bin/bash
 cd edm
-./analyze_all_generated_molecules.sh
+./evaluate_edm_generated_mols.sh
 """
         
         # Execute the analysis and capture output while showing it in real-time
@@ -296,7 +296,7 @@ cd edm
         analysis_script = f"""
 #!/bin/bash
 cd semlaflow
-./sample_all_postprocessing.sh
+./evaluate_semlaflow_generated_mols.sh
 """
         
         # Execute the analysis and capture output while showing it in real-time

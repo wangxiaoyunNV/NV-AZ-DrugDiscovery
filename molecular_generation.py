@@ -150,13 +150,14 @@ class MolecularGenerator:
     def _generate_semlaflow(self, 
                            model_config: Union[Dict, str], 
                            n_samples: int, 
-                           n_atoms: int, 
+                           n_atoms: int,  # Kept for interface compatibility but not used
                            use_guidance: bool, 
                            protein_path: Optional[str],
                            output_path: Path) -> List[str]:
         """Generate molecules using SemlaFlow."""
         
         # Parse model config - SemlaFlow expects a checkpoint directory
+        # Note: SemlaFlow doesn't use n_samples or n_atoms - n_samples is fixed at 128 and n_atoms is automatically determinedfrom the dataset
         if isinstance(model_config, str):
             # Assume it's a checkpoint directory path
             checkpoint_path = model_config
@@ -480,9 +481,9 @@ if __name__ == "__main__":
     parser.add_argument("--model", choices=["edm", "semlaflow", "both"], default="both",
                        help="Which model to run: edm, semlaflow, or both (default)")
     parser.add_argument("--n-samples", type=int, default=10,
-                       help="Number of molecules to generate (default: 10)")
+                       help="Number of molecules to generate (default: 10, not used by SemlaFlow)")
     parser.add_argument("--n-atoms", type=int, default=30,
-                       help="Number of atoms per molecule (default: 30)")
+                       help="Number of atoms per molecule (default: 30, not used by SemlaFlow)")
     parser.add_argument("--use-guidance", action="store_true",
                        help="Use energy guidance during generation")
     parser.add_argument("--beta", type=float, default=10.0,
@@ -530,11 +531,12 @@ if __name__ == "__main__":
     # Run SemlaFlow if requested
     if args.model in ["semlaflow", "both"]:
         print("\n=== SemlaFlow Generation Example ===")
+        print("Note: SemlaFlow automatically determines atom count per molecule based on the size of the protein pockets from the dataset. n_samples & n_atoms are not used")
         try:
             samples = generate(
                 model_config=semlaflow_config,
-                n_samples=args.n_samples,
-                n_atoms=args.n_atoms,
+                n_samples=args.n_samples,  # Not used by SemlaFlow but kept for interface compatibility
+                n_atoms=args.n_atoms,      # Not used by SemlaFlow but kept for interface compatibility
                 use_guidance=args.use_guidance,
                 protein_path=args.protein_path,
                 model_type="semlaflow"

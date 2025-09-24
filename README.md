@@ -1,12 +1,13 @@
 # NV-AZ-DrugDiscovery
 
-Official codebase for the paper ____
+Official codebase for the paper \_\_\_\_
 
-In this work, we propose a novel method to apply energy guidance solely at inference time to improve generation quality in structure based drug design without the need to retrain the backbone model itself. This modular approach allows researchers to swap out different energy guidance mechanisms as well as backbone models. 
+In this work, we propose a novel method to apply energy guidance solely at inference time to improve generation quality in structure based drug design without the need to retrain the backbone model itself. This modular approach allows researchers to swap out different energy guidance mechanisms as well as backbone models.
 
-We demonstrate this on the MMFF94 energy guidance method and 2 backbone models: EDM and Semlaflow. 
+We demonstrate this on the MMFF94 energy guidance method and 2 backbone models: EDM and Semlaflow.
 
 ## Table of Contents
+
 - [Environment Setup](#environment-setup)
 - [Molecular Generation](#molecular-generation)
 - [Reproducing Paper Tables](#reproducing-paper-tables)
@@ -14,6 +15,7 @@ We demonstrate this on the MMFF94 energy guidance method and 2 backbone models: 
 ## Environment Setup
 
 ### Prerequisites
+
 - Conda package manager
 - CUDA-compatible GPU (recommended for optimal performance)
 - Python 3.11
@@ -21,20 +23,22 @@ We demonstrate this on the MMFF94 energy guidance method and 2 backbone models: 
 ### Quick Setup (Recommended)
 
 1. **Create and activate conda environment:**
+
 ```bash
 conda create -n edm python=3.11
 conda activate edm
 ```
 
 2. **Install dependencies:**
+
 ```bash
-cd edm
 python install_dependencies.py
 ```
 
 ### Alternative Installation Methods
 
 #### Method 1: Shell script
+
 ```bash
 cd edm
 chmod +x install_requirements.sh
@@ -42,12 +46,14 @@ chmod +x install_requirements.sh
 ```
 
 #### Method 2: Conda environment file
+
 ```bash
 conda env create -f edm/environment.yml
 conda activate edm
 ```
 
 #### Method 3: Manual installation
+
 ```bash
 # Install OpenBabel via conda
 conda install -c conda-forge openbabel
@@ -79,7 +85,7 @@ python molecular_generation.py --model semlaflow --use-guidance
 python molecular_generation.py --model both --n-samples 10 --n-atoms 30 --use-guidance
 ```
 
-**Note**: SemlaFlow model doesn't use `--n-samples` or `--n-atoms` parameters. See Semlaflow section. 
+**Note**: SemlaFlow model doesn't use `--n-samples` or `--n-atoms` parameters. See Semlaflow section.
 
 ### Advanced Options
 
@@ -109,6 +115,7 @@ python molecular_generation.py \
 ### Direct Model Usage
 
 #### EDM Model
+
 ```bash
 # Basic generation
 cd edm
@@ -148,6 +155,7 @@ python conditional_sample_mols.py \
 **EDM Command Line Parameters:**
 
 **Unconditional Generation (`sample_mols.py`):**
+
 - `--checkpoint`: Path to model checkpoint file
 - `--device`: Device to use ("cpu" or "cuda", default: "cpu")
 - `--n-molecules`: Number of molecules to generate (default: 100)
@@ -160,6 +168,7 @@ python conditional_sample_mols.py \
 - `--x0-guidance`: Enable x0 guidance (default: False)
 
 **Conditional Generation (`conditional_sample_mols.py`):**
+
 - `--checkpoint`: Path to model checkpoint file
 - `--device`: Device to use ("cpu" or "cuda", default: "cpu")
 - `--protein`: Path to protein directory for conditional generation
@@ -172,8 +181,8 @@ python conditional_sample_mols.py \
 - `--x0-guidance`: Enable x0 guidance (default: False)
 - `--xt`: Path to previous trajectory file (optional)
 
-
 #### SemlaFlow Model
+
 ```bash
 cd semlaflow
 python conditional_generate_guidance.py \
@@ -185,12 +194,14 @@ python conditional_generate_guidance.py \
 ```
 
 **Note**: SemlaFlow's `conditional_generate_guidance.py` uses positional arguments and has **fixed generation parameters**:
+
 - Attempts to generate **128 molecules per protein** (not configurable)
 - Atom count per molecule is automatically determined from the native ligand size in the dataset (capped at 128 atoms max)
 - Processes multiple proteins from the dataset automatically
 - Output count varies: Typically 80-90% of generated molecules pass validation (around 100-115 molecules per protein)
 
 The command line parameters are:
+
 - `checkpoint`: Path to model checkpoints
 - `proteins_path`: Path to protein data (usually `cache/`)
 - `output_path`: Directory to save generated molecules
@@ -212,11 +223,19 @@ To reproduce the tables from the paper using generated molecules:
 
 1. **Generate molecules** using the methods above
 2. **Run the table generation script:**
+
+Or:
+
+1. download results and put them in paper_results folder
+2. download lables and put them in pdb_dir folder
+3. **Run the table generation script:**
+
 ```bash
-python generate_paper_tables.py
+python generate_paper_tables.py paper_results pdb_dir
 ```
 
 This script will:
+
 - Read generated molecular structures
 - Calculate various molecular properties and metrics
 - Generate tables with the same format as the paper
@@ -225,6 +244,7 @@ This script will:
 ### Evaluation Metrics
 
 The evaluation includes:
+
 - **QED**: Quantitative Estimate of Drug-likeness
 - **PBR**: PoseBusters
 - **BNC**: Better than Native Count

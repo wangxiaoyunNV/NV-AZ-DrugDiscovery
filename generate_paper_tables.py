@@ -15,23 +15,24 @@ import pandas as pd
 
 RDLogger.DisableLog("rdApp.*")
 
+
 def read_sdf(sdf_fp):
     suppl = Chem.SDMolSupplier(str(sdf_fp), removeHs=False, sanitize=False)
     return [mol for mol in suppl]
 
 
-def mols2grid(mols3d,width,score_dict = None):
+def mols2grid(mols3d, width, score_dict=None):
     legends = []
     mols = []
     skipped_ids = []
     for i, mol in enumerate(mols3d):
         try:
             mol = Chem.RemoveHs(mol)
-            sm =  Chem.MolToSmiles(mol)
-            _mol = Chem.MolFromSmiles(sm, sanitize = False)
+            sm = Chem.MolToSmiles(mol)
+            _mol = Chem.MolFromSmiles(sm, sanitize=False)
             AllChem.Compute2DCoords(_mol)
         except:
-            sm =  Chem.MolToSmiles(mol)
+            sm = Chem.MolToSmiles(mol)
             _mol = mol
         if mol:
             legends.append(f'{sm}\n')
@@ -44,14 +45,14 @@ def mols2grid(mols3d,width,score_dict = None):
                     continue
                 legend_str = legends[i]
                 val = list(vals)[i]
-                if isinstance(val,float):
-                    val = round(val,3)
+                if isinstance(val, float):
+                    val = round(val, 3)
                 legend_str += f'{key}: {val}\n'
                 legends[i] = legend_str
                 # legends.append(legend_str)
-    mols_matrix = np.array(mols).reshape(width,-1).tolist()
-    lg_matrix = np.array(legends).reshape(width,-1).tolist()
-    return MolsMatrixToGridImage(molsMatrix=mols_matrix, legendsMatrix=lg_matrix, subImgSize = (300,250)), mols
+    mols_matrix = np.array(mols).reshape(width, -1).tolist()
+    lg_matrix = np.array(legends).reshape(width, -1).tolist()
+    return MolsMatrixToGridImage(molsMatrix=mols_matrix, legendsMatrix=lg_matrix, subImgSize=(300, 250)), mols
 
 
 def calc_energy(mol: Chem.Mol, per_atom: bool = True) -> float:
@@ -66,7 +67,8 @@ def calc_energy(mol: Chem.Mol, per_atom: bool = True) -> float:
     """
     mol_copy = Chem.Mol(mol)
     try:
-        mmff_props = AllChem.MMFFGetMoleculeProperties(mol_copy, mmffVariant="MMFF94")
+        mmff_props = AllChem.MMFFGetMoleculeProperties(
+            mol_copy, mmffVariant="MMFF94")
         ff = AllChem.MMFFGetMoleculeForceField(mol_copy, mmff_props, confId=0)
         energy = ff.CalcEnergy()
         energy = energy / mol.GetNumAtoms() if per_atom else energy
@@ -144,7 +146,7 @@ def get_interaction_count(ligand_path):
         ligand_path.parent / "mols_interactions.csv",
         ligand_path.parent / "opt_mols_interactions.csv"
     ]
-    
+
     for interaction_fp in possible_files:
         if interaction_fp.exists():
             try:
@@ -152,7 +154,7 @@ def get_interaction_count(ligand_path):
                 return {"interaction_count": sum(inter_df["interactions"].values)}
             except BaseException:
                 continue
-    
+
     return {"interaction_count": 0}
 
 
@@ -160,7 +162,7 @@ def get_posebuster(ligand_path):
     pb_fp = ligand_path.parent / "posebuster.csv"
     try:
         pb_df = pd.read_csv(pb_fp)
-        
+
         pb_cols = [
             'mol_pred_loaded',
             'mol_cond_loaded',
@@ -184,14 +186,13 @@ def get_posebuster(ligand_path):
             'volume_overlap_with_inorganic_cofactors',
             'volume_overlap_with_waters'
         ]
-        
-        
+
         if len(pb_df):
             pb_df = pb_df[pb_cols]
             pb_df = pb_df.map(lambda x: x if isinstance(x, bool) else False)
             return {"pbr": pb_df.values.all(-1).sum(), "pbr_ratio": pb_df.values.all(-1).tolist()}
         return {"pbr": 0, "pbr_ratio": []}
-            
+
     except BaseException:
         return {"pbr": 0, "pbr_ratio": []}
 
@@ -204,14 +205,16 @@ def get_glide_score(ligand_path, SCORE_COL_NAME="r_i_docking_score"):
 
     if score_fp.exists():
         score_df = pd.read_csv(score_fp)
-        failed_docking_ratio = sum(score_df[SCORE_COL_NAME].isnull())/len(score_df)
-        neg_df = score_df[score_df[SCORE_COL_NAME]<0]
+        failed_docking_ratio = sum(
+            score_df[SCORE_COL_NAME].isnull())/len(score_df)
+        neg_df = score_df[score_df[SCORE_COL_NAME] < 0]
         neg_count = len(neg_df)
-        valid_score_df = score_df[score_df[SCORE_COL_NAME]<10000]
+        valid_score_df = score_df[score_df[SCORE_COL_NAME] < 10000]
         scores = (valid_score_df[SCORE_COL_NAME]).to_list()
         if len(valid_score_df) != 0:
-            neg_ratio = sum(valid_score_df[SCORE_COL_NAME]<0)/len(valid_score_df)
-    return {"scores":scores, "neg_count": neg_count, "neg_ratio": neg_ratio}
+            neg_ratio = sum(
+                valid_score_df[SCORE_COL_NAME] < 0)/len(valid_score_df)
+    return {"scores": scores, "neg_count": neg_count, "neg_ratio": neg_ratio}
 
 
 def get_better_than_native(ligand_path, pdb_dir, SCORE_COL_NAME="r_i_docking_score"):
@@ -222,24 +225,47 @@ def get_better_than_native(ligand_path, pdb_dir, SCORE_COL_NAME="r_i_docking_sco
     btn_count = 0
 
     if score_fp.exists():
-        score_df = pd.read_csv(score_fp)
-        native_score_df = pd.read_csv(native_score_fp)
-        native_score = native_score_df[SCORE_COL_NAME].item()
-        neg_df = score_df[score_df[SCORE_COL_NAME]<0]
-        btn_count = sum(neg_df[SCORE_COL_NAME]<native_score)
-    return { "btn_count": btn_count}
+        if not native_score_fp.exists():
+            # Determine which model this is from based on the path
+            model_type = "Unknown"
+            if "edm" in str(ligand_path):
+                model_type = "EDM"
+            elif "semlaflow" in str(ligand_path):
+                model_type = "SemlaFlow"
+            print(
+                f"SKIPPED: Protein {pdb_id} missing native score data for {model_type} model")
+            return {"btn_count": 0}
+
+        try:
+            score_df = pd.read_csv(score_fp)
+            native_score_df = pd.read_csv(native_score_fp)
+            native_score = native_score_df[SCORE_COL_NAME].item()
+            neg_df = score_df[score_df[SCORE_COL_NAME] < 0]
+            btn_count = sum(neg_df[SCORE_COL_NAME] < native_score)
+        except Exception as e:
+            # Determine which model this is from based on the path
+            model_type = "Unknown"
+            if "edm" in str(ligand_path):
+                model_type = "EDM"
+            elif "semlaflow" in str(ligand_path):
+                model_type = "SemlaFlow"
+            print(
+                f"SKIPPED: Protein {pdb_id} has corrupted data for {model_type} model: {e}")
+            return {"btn_count": 0}
+    return {"btn_count": btn_count}
 
 
 def get_vina_score(ligand_path):
     pdb_id = ligand_path.parent.name
-    
+
     scores = []
     total_scores = 0
     neg_count = 0
     neg_ratio = 0.
     for vscore_txt in (ligand_path.parent / "mols_vina").rglob("*.txt"):
         try:
-            score = float([l.strip() for l in open(vscore_txt).readlines() if len(l.strip()) > 0][0].split("Affinity: ")[1].split(" ")[0])
+            score = float([l.strip() for l in open(vscore_txt).readlines() if len(
+                l.strip()) > 0][0].split("Affinity: ")[1].split(" ")[0])
             if score < 10000:
                 scores.append(score)
                 neg_count += score < 0
@@ -247,12 +273,12 @@ def get_vina_score(ligand_path):
         except:
             pass
     if len(scores):
-        return {"scores":scores, "neg_count": neg_count, "neg_ratio": neg_count/max(1, total_scores)}
-    return {"scores":None, "neg_count": None, "neg_ratio": None}
+        return {"scores": scores, "neg_count": neg_count, "neg_ratio": neg_count/max(1, total_scores)}
+    return {"scores": None, "neg_count": None, "neg_ratio": None}
 
 
 def get_diversity(ligand_path, reference_path):
-    sames= []
+    sames = []
     for lp in tqdm(natsorted(Path(ligand_path).rglob("*/generated_ligands_no_frags.sdf"))):
         ng_ligand_path = Path(reference_path) / lp.parent.name / lp.name
         if not ng_ligand_path.exists():
@@ -272,7 +298,7 @@ def get_diversity(ligand_path, reference_path):
                         l2.add(Chem.MolToSmiles(mol))
         except BaseException:
             pass
-        
+
         sames += [l in l2 for l in l1]
     return 1 - float(np.mean(sames))
 
@@ -289,7 +315,7 @@ def get_head_foot_table1(model_name):
             \toprule
             Method & $\text{VR} < 0$ & $\text{GR} < 0$ & VS & GS \\
             \midrule
-    """ 
+    """
     table_1_foot = r"""
             \bottomrule
           \end{tabular}
@@ -297,7 +323,7 @@ def get_head_foot_table1(model_name):
       \end{small}
     \end{table}"""
     return table_1_head, table_1_foot
-    
+
 
 def get_head_foot_table2(model_name):
     table_2_head = r"""\begin{table}[!ht]
@@ -322,11 +348,12 @@ def get_head_foot_table2(model_name):
 
 
 def get_row_table1(gen_mols_dir, row_name, prefix="", suffix="_no_frags", rmsd=False):
-    ligand_paths = natsorted(Path(gen_mols_dir).rglob(f"*/{prefix}generated_ligands{suffix}.sdf"))
+    ligand_paths = natsorted(Path(gen_mols_dir).rglob(
+        f"*/{prefix}generated_ligands{suffix}.sdf"))
     table_1_row = r"{}       & {:.2f}\% & {:.2f}\% & {:.2f} & {:.2f} \\"
-    vina_stats = {"scores":[], "neg_count": [], "neg_ratio": []}
-    glide_stats = {"scores":[], "neg_count": [], "neg_ratio": []}
-    
+    vina_stats = {"scores": [], "neg_count": [], "neg_ratio": []}
+    glide_stats = {"scores": [], "neg_count": [], "neg_ratio": []}
+
     for ligand_fp in tqdm(ligand_paths):
         _vina_stats = get_vina_score(ligand_fp)
         _glide_stats = get_glide_score(ligand_fp)
@@ -338,18 +365,20 @@ def get_row_table1(gen_mols_dir, row_name, prefix="", suffix="_no_frags", rmsd=F
                 glide_stats[k].append(v)
 
     r1 = 100 * sum(vina_stats["neg_count"])/(len(vina_stats["neg_count"])*128)
-    r2 = 100 * sum(glide_stats["neg_count"])/(len(glide_stats["neg_count"])*128)
+    r2 = 100 * sum(glide_stats["neg_count"]) / \
+        (len(glide_stats["neg_count"])*128)
     r3 = np.concatenate(vina_stats["scores"]).mean()
     r4 = np.concatenate(glide_stats["scores"]).mean()
     return table_1_row.format(row_name, r1, r2, r3, r4)
 
 
 def get_row_table2(gen_mols_dir, pdb_dir, row_name, prefix="", suffix="_no_frags", rmsd=False):
-    ligand_paths = natsorted(Path(gen_mols_dir).rglob(f"*/{prefix}generated_ligands{suffix}.sdf"))
+    ligand_paths = natsorted(Path(gen_mols_dir).rglob(
+        f"*/{prefix}generated_ligands{suffix}.sdf"))
     table_2_row = r"{}       & {:.2f} & {:.2f}\% & {:d} & {:.2f}\% & {:.2f} & {:.2f} \\"
 
-    
-    stats = {"qeds":[], "protein_counter": 0, "pbr": 0, "btn_count": 0, "interaction_count": 0,"energy": [], "energy_opt": [], "strain_energy": []}
+    stats = {"qeds": [], "protein_counter": 0, "pbr": 0, "btn_count": 0,
+             "interaction_count": 0, "energy": [], "energy_opt": [], "strain_energy": []}
     stats["pbr_ratio"] = []
     for ligand_fp in tqdm(ligand_paths):
         _qed_stats = get_qed(ligand_fp)
@@ -362,7 +391,7 @@ def get_row_table2(gen_mols_dir, pdb_dir, row_name, prefix="", suffix="_no_frags
             stats[k] += v
     r1 = np.mean(stats["qeds"])
     r2 = 100 * np.sum(stats["pbr"]) / (stats["protein_counter"] * 128)
-    print(r2 ,100*np.mean(stats["pbr_ratio"]) )
+    print(r2, 100*np.mean(stats["pbr_ratio"]))
     r3 = stats["btn_count"]
     r4 = 100 * len(stats["qeds"]) / (stats["protein_counter"] * 128)
     r5 = stats["interaction_count"] / (stats["protein_counter"] * 128)
@@ -392,11 +421,17 @@ if __name__ == "__main__":
     for model_type, model_runs in result_suffix.items():
         table_1_head, table_1_foot = get_head_foot_table1(model_type)
         table_2_head, table_2_foot = get_head_foot_table2(model_type)
-        
+
         rows_t1, rows_t2 = [], []
         for model_run, suff in model_runs.items():
             rows_t1.append(get_row_table1(result_dir / suff, model_run))
-            rows_t2.append(get_row_table2(result_dir / suff, pdb_dir, model_run))
+            rows_t2.append(get_row_table2(
+                result_dir / suff, pdb_dir, model_run))
 
         print(table_1_head + "\n".join(rows_t1) + table_1_foot)
         print(table_2_head + "\n".join(rows_t2) + table_2_foot)
+
+    print("\n" + "="*60)
+    print("SUMMARY: Table generation completed successfully!")
+    print("Note: Any proteins with missing native score data were skipped.")
+    print("="*60)

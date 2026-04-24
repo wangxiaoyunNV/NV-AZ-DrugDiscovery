@@ -16,24 +16,48 @@ We demonstrate this on the MMFF94 energy guidance method and 2 backbone models: 
 
 ### Prerequisites
 
-- Conda package manager
-- CUDA-compatible GPU (recommended for optimal performance)
-- Python 3.11
+- A CUDA-compatible GPU (recommended; CPU execution works but is slow)
+- One of:
+  - [Conda / Mamba](https://docs.conda.io/) (recommended), or
+  - Docker + the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) for GPU passthrough
 
-### Quick Setup (Recommended)
-
-1. **Create and activate conda environment:**
+### Option A — Conda (recommended)
 
 ```bash
-conda create -n edm python=3.11
+conda env create -f environment.yml
 conda activate edm
 ```
 
-2. **Install dependencies:**
+This is the primary, reproducible install path. `environment.yml` pins Python 3.11,
+PyTorch 2.3+ with CUDA 12.1, RDKit, OpenBabel, and the full scientific stack.
+
+### Option B — Python installer (fallback)
+
+If the conda solve is slow or you prefer `pip`:
 
 ```bash
+conda create -n edm python=3.11 -y
+conda activate edm
 python install_dependencies.py
 ```
+
+### Option C — Docker
+
+The repo ships a public-usable `Dockerfile` that builds from
+[`mambaorg/micromamba`](https://hub.docker.com/r/mambaorg/micromamba) and installs
+the full `environment.yml`:
+
+```bash
+# Build
+docker build -t ffguidance .
+
+# Run with GPU access and the repo bind-mounted
+docker run --gpus all -it --rm \
+    -v $(pwd):/workspace \
+    ffguidance
+```
+
+Inside the container the `edm` env is already active.
 
 ## Molecular Generation
 

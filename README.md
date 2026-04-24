@@ -35,39 +35,6 @@ conda activate edm
 python install_dependencies.py
 ```
 
-### Alternative Installation Methods
-
-#### Method 1: Shell script
-
-```bash
-cd edm
-chmod +x install_requirements.sh
-./install_requirements.sh
-```
-
-#### Method 2: Conda environment file
-
-```bash
-conda env create -f edm/environment.yml
-conda activate edm
-```
-
-#### Method 3: Manual installation
-
-```bash
-# Install OpenBabel via conda
-conda install -c conda-forge openbabel
-
-# Install Python packages
-pip install numpy>=1.24.0 PyYAML>=6.0.0 tqdm>=4.60.0 rdkit>=2023.0.0
-
-# Install PyTorch with CUDA support
-pip install torch --index-url https://download.pytorch.org/whl/cu121
-
-# Install OpenBabel via conda
-conda install -c conda-forge openbabel -y
-```
-
 ## Molecular Generation
 
 The main interface for molecular generation is `molecular_generation.py`, which supports both EDM and SemlaFlow models.
@@ -164,7 +131,6 @@ python conditional_sample_mols.py \
 - `--output-dir`: Output directory for generated molecules
 - `--beta`: Guidance strength parameter (default: 0, no guidance)
 - `--start_t`: Step to start guidance (default: 0)
-- `--patience`: Early stopping patience (default: 0)
 - `--x0-guidance`: Enable x0 guidance (default: False)
 
 **Conditional Generation (`conditional_sample_mols.py`):**
@@ -246,8 +212,8 @@ This script will:
 The evaluation includes:
 
 - **QED**: Quantitative Estimate of Drug-likeness
-- **PBR**: PoseBusters
-- **BNC**: Better than Native Count
-- **Strain Energy**: MMFF forcefield energies
-- **Vina Score**: Atom counts, bond lengths, etc.
-- **Glide Score**: Atom counts, bond lengths, etc.
+- **PBR**: PoseBusters pass ratio — geometric / chemical plausibility of poses
+- **BNC**: Better-than-Native Count — fraction of generated ligands with a better docking score than the native ligand
+- **Strain Energy**: MMFF94 force-field energies of the generated ligands
+- **Vina Score**: AutoDock Vina docking score (lower is better)
+- **Glide Score**: Schrödinger Glide docking score (lower is better; requires a Schrödinger license — scores for the paper were pre-computed)

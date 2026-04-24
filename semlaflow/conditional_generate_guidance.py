@@ -1,11 +1,9 @@
 from pathlib import Path
 import argparse
 import random
-import sys
 import os
 
 from rdkit import Chem
-from rdkit.Chem import AllChem
 from rdkit import RDLogger
 from tqdm import tqdm
 import numpy as np

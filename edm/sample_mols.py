@@ -12,8 +12,6 @@ from src.ddpm import ContinuosDiffusionSampler
 from src.ddpm import MultiCategoricalDiffusionSampler
 from src.guidance_plugins import forcefield
 
-# from src.guidance_plugins.utils.misc import EarlyStopping
-
 ATOM_TYPE_DICT = {
     1: 1,
     6: 2,
@@ -53,13 +51,11 @@ def sample(
     n_examples,
     n_atoms,
     device,
-    patience=3,
     start_t=100,
     beta=0,
     guidance_on_x0=False,
 ):
     num_atoms = denoiser.n_classes
-    # early_stopping = EarlyStopping(patience=patience)
     use_guidance = beta > 0
 
     xt_pos = (
@@ -132,15 +128,10 @@ def sample(
             )
             if sum(sum(xt_cat)) == 0:
                 raise ValueError("All atom types are zero")
-            # early_stopping(recon_rate, mean_energy)
 
             eps_pos = ddpm_con.predict_eps_from_x0_hat(x0_hat_pos, xt_pos, t)
-            new_eps_pos = eps_pos - F.softmax(beta * grad_batch, dim = -1) 
-             # changed to Weitong's version with softmax
+            new_eps_pos = eps_pos - F.softmax(beta * grad_batch, dim=-1)
             x0_hat_pos = ddpm_con.predict_x0_hat_from_eps(new_eps_pos, xt_pos, t)
-            # if early_stopping.stop and guide:
-            #     print(f"Early Stopping at {(T-t).item()} >>>>>>>>>>")
-            #     break
         else:
             with torch.no_grad():
                 x0_hat_pos, x0_hat_cat = denoiser(xt, t, mask)
@@ -179,7 +170,6 @@ if __name__ == "__main__":
     parser.add_argument("--output-dir", type=str, default=None)
     parser.add_argument("--beta", type=float, default=0)
     parser.add_argument("--start_t", type=int, default=0)
-    parser.add_argument("--patience", type=int, default=0)
     parser.add_argument("--x0-guidance", action="store_true", default=False)
 
     args = parser.parse_args()
@@ -221,7 +211,6 @@ if __name__ == "__main__":
         n_mols,
         n_atoms,
         device,
-        args.patience,
         args.start_t,
         args.beta,
         guidance_on_x0=args.x0_guidance,

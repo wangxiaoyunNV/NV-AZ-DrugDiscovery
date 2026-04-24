@@ -224,6 +224,6 @@ done
 
 echo ""
 echo "To check individual results:"
-echo "python check_vina_scores.py raw_mols/unconditional_noguidance_40atoms/"
-echo "python check_vina_scores.py raw_mols/unconditional_guidance_40atoms/"
-echo "python check_vina_scores.py raw_mols/conditional_guidance_30atoms/" 
+echo "python scripts/check_vina_scores.py raw_mols/unconditional_noguidance_40atoms/"
+echo "python scripts/check_vina_scores.py raw_mols/unconditional_guidance_40atoms/"
+echo "python scripts/check_vina_scores.py raw_mols/conditional_guidance_30atoms/" 

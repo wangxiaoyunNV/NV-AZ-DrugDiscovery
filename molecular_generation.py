@@ -10,8 +10,6 @@ import subprocess
 import argparse
 from pathlib import Path
 from typing import Dict, List, Union, Optional
-import json
-import numpy as np
 
 # Add the necessary paths
 sys.path.append('edm')

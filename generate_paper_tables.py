@@ -1,8 +1,6 @@
 from pathlib import Path
-import os
 import sys
 
-from matplotlib import pyplot as plt
 from natsort import natsorted
 from rdkit import Chem, RDLogger
 from rdkit.Chem import AllChem
@@ -305,8 +303,8 @@ def get_diversity(ligand_path, reference_path):
 
 def get_head_foot_table1(model_name):
     table_1_head = r"""\begin{table}[!ht]
-      \caption{Docking Score Evaluation for the """ + model_name + """ model. VR $<$ 0: negative vina score ratio, GR $<$ 0: negative docking score ratio; VS: vina score, GS: glide score (mean docking score).}
-      \label{tab:results:""" + model_name.lower() + """-docking-score-evaluation}
+      \caption{Docking Score Evaluation for the """ + model_name + r""" model. VR $<$ 0: negative vina score ratio, GR $<$ 0: negative docking score ratio; VS: vina score, GS: glide score (mean docking score).}
+      \label{tab:results:""" + model_name.lower() + r"""-docking-score-evaluation}
       \centering
       \setlength\tabcolsep{6pt}
       \begin{small}
@@ -327,8 +325,8 @@ def get_head_foot_table1(model_name):
 
 def get_head_foot_table2(model_name):
     table_2_head = r"""\begin{table}[!ht]
-      \caption{Molecule Quality Metrics for the """+model_name+""" model. QED: quantitative estimate of drug-likeness, PBR: PoseBuster pass ratio, BNC: better-than-native count.}
-      \label{tab:results:"""+model_name.lower()+"""-docking-score-evaluation}
+      \caption{Molecule Quality Metrics for the """+model_name+r""" model. QED: quantitative estimate of drug-likeness, PBR: PoseBuster pass ratio, BNC: better-than-native count.}
+      \label{tab:results:"""+model_name.lower()+r"""-docking-score-evaluation}
       \centering
       \setlength\tabcolsep{5pt}
       \begin{small}

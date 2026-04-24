@@ -1,11 +1,8 @@
 from pathlib import Path
-import os
 import sys
 
 from rdkit import Chem
-from rdkit.Chem import AllChem
 from rdkit.Geometry import Point3D
-import numpy as np
 import torch
 
 from src.utils.torch_forcefield import TorchMMFF94

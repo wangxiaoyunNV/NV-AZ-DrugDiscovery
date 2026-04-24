@@ -9,6 +9,7 @@ We demonstrate this on the MMFF94 energy guidance method and 2 backbone models: 
 ## Table of Contents
 
 - [Environment Setup](#environment-setup)
+- [Pretrained Checkpoints](#pretrained-checkpoints)
 - [Molecular Generation](#molecular-generation)
 - [Reproducing Paper Tables](#reproducing-paper-tables)
 
@@ -58,6 +59,33 @@ docker run --gpus all -it --rm \
 ```
 
 Inside the container the `edm` env is already active.
+
+## Pretrained Checkpoints
+
+Model weights for EDM (conditional + unconditional) and SemlaFlow are
+published on the Hugging Face Hub:
+👉 [`xiaoyunw/force-field-guidance-checkpoints`](https://huggingface.co/xiaoyunw/force-field-guidance-checkpoints)
+
+Download everything with one command from the repo root:
+
+```bash
+python download_checkpoints.py
+```
+
+The script places files into `edm/checkpoints/` and `semlaflow/checkpoints/`,
+matching the paths expected by the generation scripts below.
+
+**Files fetched** (~193 MB total):
+
+| File | Size | Purpose |
+| ---- | ---- | ------- |
+| `edm/checkpoints/conditional_model_updates_487_epochs.ckpt` | 21 MB | EDM conditional (pocket-aware) |
+| `edm/checkpoints/model_updates_738999.ckpt` | 21 MB | EDM unconditional |
+| `semlaflow/checkpoints/model_1743387578_299_1265.pt` | 151 MB | SemlaFlow weights |
+| `semlaflow/checkpoints/chpt_1743387578_299_1265.pt` | 1 KB | SemlaFlow config metadata |
+
+The SemlaFlow optimizer state (~452 MB) needed only for resuming training
+is not distributed publicly — contact the authors if you need it.
 
 ## Molecular Generation
 

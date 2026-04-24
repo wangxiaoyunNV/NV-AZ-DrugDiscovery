@@ -25,3 +25,4 @@ dependencies:
   - pip:
       - func_timeout==4.3.5
       - prolif
+      - huggingface_hub>=0.24

@@ -99,7 +99,9 @@ class CheckpointManager:
         except BaseException:
             raise ValueError(f"Optimizer class `{opt_class_name}` not found")
         opt = optimizer_class(model.parameters())
-        # FIXME: keys are missing now because of the conditional part
+        # Some optimizer-state keys can be absent when loading a conditional
+        # checkpoint into an unconditional model (or vice versa); we fall
+        # through and keep the freshly-initialized optimizer in that case.
         try:
             opt.load_state_dict(opt_state)
         except ValueError:

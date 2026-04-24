@@ -38,7 +38,7 @@ def compute_energy(force_field, x, ligand):
         loss, ligand_loss = force_field.forward(x, ligand)
         loss.backward()
         return True
-    except:
+    except Exception:
         return False
 
 
@@ -61,7 +61,7 @@ def to_mols(x, h, c, e, mask, com, vocab):
                 if _mol is not None:
                     _mol_tmp = Chem.Mol(_mol)
                     Chem.SanitizeMol(_mol_tmp)
-            except:
+            except Exception:
                 _mol = None
         mols.append(_mol)
     return mols
@@ -73,7 +73,7 @@ def generate(model, mols_to_sample, batch_prot, steps=100, batch_size=4, verbose
     protein_vocabulary = Vocabulary({"H", "C", "N", "O", "S"})
     try:
         enc_batch_prot = protein_vocabulary.encode(batch_prot)
-    except:
+    except Exception:
         return []
     den = torch.clamp( (~enc_batch_prot["mask"]).sum(-1, keepdims=True), min=1.0)[..., None]
     com = enc_batch_prot["x"].sum(1, keepdims=True) / den
@@ -168,7 +168,7 @@ def generate(model, mols_to_sample, batch_prot, steps=100, batch_size=4, verbose
                                 grad = torch.zeros_like(x_p[0:1])                         
                             x.grad = None
                             x_p.grad = None
-                        except:
+                        except Exception:
                             grad = torch.zeros_like(x_p[0:1]) 
                     e_grads.append(grad)
                 e_grads = torch.cat(e_grads, 0) / vocab.std

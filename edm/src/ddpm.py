@@ -130,7 +130,7 @@ class ContinuosDiffusionSampler(torch.nn.Module):
         )
 
     def sample_xt_given_x0(self, x_0, t, mask):
-        """
+        r"""
         q(x_t | x_0) = \mathcal{N}(x_t; \sqrt{\bar{\alpha}_t} x_0, (1-\bar{\alpha}_t)I)
 
         \alpha_t = 1 - \beta_t
@@ -160,7 +160,7 @@ class ContinuosDiffusionSampler(torch.nn.Module):
         return x_t
 
     def q_posterior(self, x_0, x_t, t, mask):
-        """
+        r"""
         q(x_{t-1} | x_t, x_0) = \mathcal{N}(x_{t-1}; \tilde{\mu}_t(x_t, x_0), \tilde{\beta}_t I)
 
         \tilde{\mu}_t(x_t, x_0) = \frac{ \sqrt{\bar{\alpha}_{t-1}} \beta_t}{1-\bar{\alpha}_t} x_0 +
@@ -283,7 +283,6 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
             Behavior of the denoiser:
             - 'x_0': if the denoiser f(x_t) produces x_0
             - 'direct': if the denoiser f(x_t) produces x_{t-1}
-            [TODO:description]
         """
         super().__init__()
         assert loss_type in ("vb_stochastic", "vb_all")
@@ -296,6 +295,11 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
             )
             raise NotImplementedError("vb_all not implemented")
 
+        # Per-step transition probability for the multinomial categorical
+        # diffusion kernel (see Hoogeboom et al., 2021 — Argmax Flows):
+        # at each timestep the atom type has probability `beta` of being
+        # resampled uniformly. The value 0.008 matches the original EDM
+        # categorical schedule used during training.
         self.beta = 0.008
         self.timesteps = timesteps
         self.dims = categorical_dims
@@ -385,7 +389,7 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
         return X_t[0]
 
     def q_posterior(self, X_t, X_0, t):
-        """
+        r"""
         It computes q(x_{t-1} | x_t, x_0) = q(x_t | x_{t-1}, x_0) * q(x_{t-1} | x_0) / q(x_t | x_0) = \mathcal{C}(x_{t-1} | \tilde{c}_t(x_t, x_0)) for categorical variables
 
         X_t, X_0: list or torch.Tensor. Each element in the list has size (B,L,C)

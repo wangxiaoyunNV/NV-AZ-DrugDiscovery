@@ -17,6 +17,8 @@ from src.guidance_plugins import conditional_forcefield as forcefield
 np.set_printoptions(precision=2, suppress=True)
 
 def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
+    # 1e-3 is a numerical floor for pairwise distances to avoid division by
+    # zero when two atoms briefly coincide at noisy diffusion steps.
     d_mask = 1 - torch.eye(n_atoms, device=x_t.device)[None]
     r = x_t[:, :, None] - x_t[:, None]
     n = torch.linalg.norm(r, axis=-1, keepdims=True)
@@ -128,6 +130,10 @@ class EnergyGuidance:
                 size = x_shape[0]
                 dim = np.prod(x_shape[1:])
                 x0_hat_pos_jacob = torch.zeros((size, dim, dim), dtype=xt.dtype, device=xt.device)
+                # Finite-difference step size for numerically approximating
+                # the Jacobian of the denoiser w.r.t. positions. 1e-3 is small
+                # enough to stay in the linear regime while big enough to
+                # dominate float32 round-off.
                 eps = 1e-3
                 e_i = torch.zeros(dim, dtype=x_pos.dtype, device=x_pos.device)
                 with torch.no_grad():

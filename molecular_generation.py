@@ -346,31 +346,31 @@ cd semlaflow
                 try:
                     vina_score = float(line.split("Mean:")[1].split(",")[0].strip())
                     metrics["vina_score"] = vina_score
-                except:
+                except Exception:
                     pass
             elif "QED:" in line:
                 try:
                     qed = float(line.split("QED:")[1].strip())
                     metrics["qed"] = qed
-                except:
+                except Exception:
                     pass
             elif "Interactions:" in line:
                 try:
                     interactions = int(line.split("Interactions:")[1].strip())
                     metrics["interactions"] = interactions
-                except:
+                except Exception:
                     pass
             elif "Strain Energy:" in line:
                 try:
                     strain_energy = float(line.split("Strain Energy:")[1].strip())
                     metrics["strain_energy"] = strain_energy
-                except:
+                except Exception:
                     pass
             elif "Valid:" in line:
                 try:
                     valid_ratio = float(line.split("Valid:")[1].split("%")[0].strip())
                     metrics["valid_ratio"] = valid_ratio
-                except:
+                except Exception:
                     pass
         
         return metrics
@@ -391,31 +391,31 @@ cd semlaflow
                 try:
                     vina_score = float(line.split("Mean:")[1].split(",")[0].strip())
                     metrics["vina_score"] = vina_score
-                except:
+                except Exception:
                     pass
             elif "QED:" in line:
                 try:
                     qed = float(line.split("QED:")[1].strip())
                     metrics["qed"] = qed
-                except:
+                except Exception:
                     pass
             elif "Interactions:" in line:
                 try:
                     interactions = int(line.split("Interactions:")[1].strip())
                     metrics["interactions"] = interactions
-                except:
+                except Exception:
                     pass
             elif "Strain Energy:" in line:
                 try:
                     strain_energy = float(line.split("Strain Energy:")[1].strip())
                     metrics["strain_energy"] = strain_energy
-                except:
+                except Exception:
                     pass
             elif "Valid:" in line:
                 try:
                     valid_ratio = float(line.split("Valid:")[1].split("%")[0].strip())
                     metrics["valid_ratio"] = valid_ratio
-                except:
+                except Exception:
                     pass
         
         return metrics

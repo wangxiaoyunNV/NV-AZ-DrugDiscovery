@@ -17,7 +17,7 @@ for pdb in pdbs:
                     affinities[pdb.name][lig_name] = {}
                 affinities[pdb.name][lig_name][step.name] = a
                 # print(lig_name, a)
-            except:
+            except Exception:
                 pass
         # if len(affinities) > 0:
             # if step.name not in steps:

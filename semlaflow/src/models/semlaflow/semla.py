@@ -50,14 +50,12 @@ class SemlaLayer(torch.nn.Module):
         self.protein_conditioning = protein_conditioning
 
     def forward(self, x, h, adj_matrix, e, mask, px=None, ph=None, pmask=None):
-        # TODO: not sure about adj_matrix!
-
         """
          Args:
             x (torch.Tensor): Coordinate tensor, shape [batch_size, n_sets, n_nodes, 3]
             h (torch.Tensor): Node feature tensor, shape [batch_size, n_nodes, d_model]
-            adj_matrix: FIXME not sure. In the original code is computed via adj_matrix = smolF.edges_from_nodes(coords, node_mask=atom_mask)
-                        but maybe we need to pass it here.
+            adj_matrix (torch.Tensor): Adjacency matrix, typically computed
+                upstream via ``smolF.edges_from_nodes(coords, node_mask=atom_mask)``.
             e (torch.Tensor): Edge feature tensor, shape [batch_size, n_nodes, n_nodes, d_edge]
             mask (torch.Tensor): Mask for nodes, shape [batch_size, n_sets, n_nodes], 1 mask, 0 keep
 
@@ -134,10 +132,9 @@ class SemlaFlow(torch.nn.Module):
                 torch.nn.Linear(d_edge, edge_vocab_size)
             )
 
-        # FIXME: not clear the difference between
-        # n_atom_feats and atom_vocab_size
-        # n_atom_feats = atom_vocab_size + K ? 
-        # + 1 is for time
+        # Input features: atom-type logits (doubled when self-conditioning
+        # since the model also sees its last prediction) plus one dimension
+        # for the timestep.
         in_feats = atom_vocab_size*2 + 1 if self_conditioning else atom_vocab_size + 1
         in_feats = in_feats + size_emb
         

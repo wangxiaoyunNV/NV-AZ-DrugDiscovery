@@ -33,6 +33,10 @@ for k in ATOM_TYPE_DICT:
 
 
 def compute_repulsion_term(x_t, n_atoms, lambda_=0.05):
+    # Clamp/epsilon values (1e-3) guard against division by zero when two
+    # sampled atom coordinates coincide during the early (noisy) diffusion
+    # steps; keeps the repulsion term finite without affecting well-separated
+    # atoms.
     d_mask = 1 - torch.eye(n_atoms, device=x_t.device)[None]
     r = x_t[:, :, None] - x_t[:, None]
     n = torch.linalg.norm(r, axis=-1, keepdims=True)

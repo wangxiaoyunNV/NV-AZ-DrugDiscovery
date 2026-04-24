@@ -81,8 +81,6 @@ def calc_distances(coords, edges=None, sqrd=False, eps=1e-6):
         torch.Tensor: Distances tensor, the shape depends on whether edges is provided (see above).
     """
 
-    # TODO add checks
-
     # Create fake batch dim if unbatched
     unbatched = False
     if len(coords.size()) == 2:

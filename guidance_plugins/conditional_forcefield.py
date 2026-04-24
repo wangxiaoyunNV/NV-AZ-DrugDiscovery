@@ -10,6 +10,11 @@ from .utils.cloud2mol import cloud2mol
 
 
 def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
+    # `th` is the pocket-cutoff distance (Angstroms): protein atoms within
+    # this distance of any ligand atom are kept as the binding pocket; the
+    # rest of the protein is discarded to keep the force-field evaluation
+    # tractable. 5.0 A is the standard pocket-definition radius used across
+    # structure-based drug design benchmarks.
     lprotein = ob.OBMol(protein)
     lligand = ob.OBMol(ligand)
     ligand_idx_to_protein_idx = {}

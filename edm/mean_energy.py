@@ -25,7 +25,7 @@ for file in tqdm(files):
             natoms.append(natom)
             betas.append(beta)
             nmols.append(nmol)
-    except:
+    except Exception:
         pass
 
 

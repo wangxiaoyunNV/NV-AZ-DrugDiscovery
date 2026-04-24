@@ -44,9 +44,9 @@ if __name__ == "__main__":
                     for i,p in enumerate(x.detach().cpu().numpy()):
                         conf.SetAtomPosition(i, Point3D(*p.tolist()))
                     new_mols.append(_mol)
-                except:
+                except Exception:
                     new_mols.append(mol)
-    except:
+    except Exception:
        pass
     writer = Chem.SDWriter(output_path)
     for m in new_mols:

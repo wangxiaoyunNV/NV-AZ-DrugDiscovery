@@ -45,9 +45,8 @@ class EquiNorm(torch.nn.Module):
             torch.Tensor: Normalised coords, shape [batch_size, n_sets, n_nodes, 3]
         """
 
-        # Zero the CoM in case it isn't already
-
-        # Remove CoM - FIXME: better use a layer
+        # Zero the center-of-mass so the coordinate distribution is
+        # translation-invariant.
         inv_mask = (~mask).unsqueeze(-1).float()
         n_atoms = inv_mask.sum(dim=-2, keepdim=True)
         # prevent bad masking

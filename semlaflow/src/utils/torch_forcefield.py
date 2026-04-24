@@ -30,7 +30,7 @@ class TorchMMFF94:
                 self.protein_eps_vdw[j] = _epsj
                 self.protein_r_dist_vdw[j] = _rdistj
                 self.protein_Q_ele[j] = self.protein_prop.GetMMFFPartialCharge(j)
-        except:
+        except Exception:
             self.protein_prop = None
         self.params = {}
 

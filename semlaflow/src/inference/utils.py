@@ -63,7 +63,7 @@ def to_rdkit(x, c, a):
             if mol is not None:
                 _mol = Chem.Mol(mol)
                 Chem.SanitizeMol(_mol)
-        except:
+        except Exception:
             mol = None
         
         if mol is not None:
@@ -79,7 +79,7 @@ def to_rdkit(x, c, a):
             eg.append(e / float(k))
             # mmff94.Minimize()
             # egm.append(mmff94.CalcEnergy()  / float(k))
-        except:
+        except Exception:
             pass
     return mols, eg
 

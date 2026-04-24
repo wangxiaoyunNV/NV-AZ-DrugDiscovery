@@ -29,7 +29,7 @@ def mols2grid(mols3d, width, score_dict=None):
             sm = Chem.MolToSmiles(mol)
             _mol = Chem.MolFromSmiles(sm, sanitize=False)
             AllChem.Compute2DCoords(_mol)
-        except:
+        except Exception:
             sm = Chem.MolToSmiles(mol)
             _mol = mol
         if mol:
@@ -110,7 +110,7 @@ def get_qed(ligand_path):
     for l in ligands:
         try:
             qeds.append(qed(l))
-        except:
+        except Exception:
             continue
     if len(qeds):
         protein_counter = 1
@@ -132,7 +132,7 @@ def get_strain_energy(ligand_path):
             energy.append(e)
             energy_opt.append(eopt)
             strain_energy.append(e-eopt)
-        except:
+        except Exception:
             continue
     return {"energy": energy, "energy_opt": energy_opt, "strain_energy": strain_energy}
 
@@ -268,7 +268,7 @@ def get_vina_score(ligand_path):
                 scores.append(score)
                 neg_count += score < 0
                 total_scores += 1
-        except:
+        except Exception:
             pass
     if len(scores):
         return {"scores": scores, "neg_count": neg_count, "neg_ratio": neg_count/max(1, total_scores)}

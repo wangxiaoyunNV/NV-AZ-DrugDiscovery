@@ -26,7 +26,9 @@ def adj_to_attn_mask(adj_matrix, pos_inf=False):
 
 
 class Omega(torch.nn.Module):
-    def __init__(self, d_message, d_out, n_coord_sets, d_message_hidden=None, d_edge=None):
+    def __init__(
+        self, d_message, d_out, n_coord_sets, d_message_hidden=None, d_edge=None
+    ):
         super().__init__()
         self.n_coord_sets = n_coord_sets
         edge_feats = 0 if d_edge is None else d_edge
@@ -72,7 +74,7 @@ class Omega(torch.nn.Module):
         h_pairs = torch.cat((h_source, h_target), dim=-1)
         return h_pairs
 
-    def forward(self, x_norm, h_norm, *, e_norm = None):
+    def forward(self, x_norm, h_norm, *, e_norm=None):
         """'
         Implement the omega function that compute message passing for both equivariant and invariant features
         Args:
@@ -89,6 +91,7 @@ class Omega(torch.nn.Module):
             message_pairs = torch.cat((message_pairs, e_norm), dim=-1)
         return self.message_mlp(message_pairs)
 
+
 class SimpleLigandProteinMessage(torch.nn.Module):
     def __init__(
         self,
@@ -104,29 +107,29 @@ class SimpleLigandProteinMessage(torch.nn.Module):
         self.phi_inv = InvNorm(d_model)
         self.lpW = None
         self.eps = eps
-        d_in = d_model*2 + n_coord_sets
+        d_in = d_model * 2 + n_coord_sets
         self.project = torch.nn.Sequential(
             torch.nn.SiLU(inplace=False),
             torch.nn.Linear(d_in, d_out),
         )
-    
+
     def _equi_lp_message(self, x_norm, px_norm):
         # Compute squared Euclidean distance
-        diff = x_norm.unsqueeze(-2) - px_norm.unsqueeze(-3)  
+        diff = x_norm.unsqueeze(-2) - px_norm.unsqueeze(-3)
         # [batch_size, n_nodes, n_pnodes, n_sets]
-        lp_dist = torch.sqrt((diff ** 2).sum(dim=-1) + self.eps).movedim(1, -1)  
+        lp_dist = torch.sqrt((diff**2).sum(dim=-1) + self.eps).movedim(1, -1)
         return lp_dist
-    
+
     def _inv_lp_message(self, h_norm, ph_norm):
         n_nodes, n_pnodes = h_norm.shape[1], ph_norm.shape[1]
         # [batch_size, n_nodes, n_pnodes, d_model]
-        h_expanded = h_norm.unsqueeze(2).expand(-1, -1, n_pnodes, -1)  
+        h_expanded = h_norm.unsqueeze(2).expand(-1, -1, n_pnodes, -1)
         # [batch_size, n_nodes, n_pnodes, d_model]
-        hp_expanded = ph_norm.unsqueeze(1).expand(-1, n_nodes, -1, -1)  
+        hp_expanded = ph_norm.unsqueeze(1).expand(-1, n_nodes, -1, -1)
         # [batch_size, n_nodes, n_pnodes, d_modelx2]
         lp_h = torch.cat([h_expanded, hp_expanded], dim=-1)
         return lp_h
-    
+
     def forward(self, x_norm, h_norm, px, ph, pmask):
         px_norm = self.phi_equi(px, pmask)
         ph_norm = self.phi_inv(ph)
@@ -135,6 +138,7 @@ class SimpleLigandProteinMessage(torch.nn.Module):
         lp_m = torch.cat((lph_m, lpx_m), dim=3)
         lp_m = self.project(lp_m)
         return lp_m
+
 
 class LatentMessagePassing(torch.nn.Module):
     def __init__(
@@ -155,7 +159,11 @@ class LatentMessagePassing(torch.nn.Module):
         # TO CHANGE : use_bias = False
         self.W3 = torch.nn.Linear(d_model, d_message)
         self.omega = Omega(
-            d_message, d_out, n_coord_sets, d_message_hidden=d_message_hidden, d_edge=d_edge
+            d_message,
+            d_out,
+            n_coord_sets,
+            d_message_hidden=d_message_hidden,
+            d_edge=d_edge,
         )
 
     def forward(self, x, h, e, mask):
@@ -178,7 +186,7 @@ class LatentMessagePassing(torch.nn.Module):
         self.e_norm = e_norm
         # [batch_size, n_nodes, d_model] -> [batch_size, n_nodes, d_message]
         h_norm_out = self.W3(h_norm)
-        message_pairs = self.omega(x_norm, h_norm_out, e_norm = e_norm)
+        message_pairs = self.omega(x_norm, h_norm_out, e_norm=e_norm)
         return message_pairs, x_norm, h_norm
 
 
@@ -188,7 +196,7 @@ class InvariantAttention(torch.nn.Module):
         d_attn = d_model if d_attn is None else d_attn
         if d_attn % n_attn_heads != 0:
             raise ValueError(
-                f"n_attn_heads must divide d_model (or d_attn if provided) exactly."
+                "n_attn_heads must divide d_model (or d_attn if provided) exactly."
             )
         d_head = d_attn // n_attn_heads
 
@@ -241,13 +249,19 @@ class InvariantAttention(torch.nn.Module):
 
 
 class EquivariantAttention(torch.nn.Module):
-    def __init__(self, n_coord_sets, proj_sets, remove_com, coord_norm="length", eps=1e-6):
+    def __init__(
+        self, n_coord_sets, proj_sets, remove_com, coord_norm="length", eps=1e-6
+    ):
         super().__init__()
         self.eps = eps
         self.phi_equi = EquiNorm(n_coord_sets, norm=coord_norm, remove_com=remove_com)
         # does not present in the paper, included to avoid shape error when proj_sets!= n_coord_sets
         # when proj_sets == n_coord_sets behaves the same as described in paper
-        self.W_fix_0 = torch.nn.Linear(n_coord_sets, proj_sets, bias=False) if n_coord_sets != proj_sets else lambda x:x
+        self.W_fix_0 = (
+            torch.nn.Linear(n_coord_sets, proj_sets, bias=False)
+            if n_coord_sets != proj_sets
+            else lambda x: x
+        )
         self.W6 = torch.nn.Linear(n_coord_sets, proj_sets, bias=False)
         self.W7 = torch.nn.Linear(proj_sets, n_coord_sets, bias=False)
 
@@ -269,29 +283,25 @@ class EquivariantAttention(torch.nn.Module):
         attentions = torch.softmax(m_equi, dim=2)
         # attentions shape: [batch_size, n_nodes, n_nodes, n_sets]
 
-        attentions_tilde =  self.W_fix_0(attentions)
+        attentions_tilde = self.W_fix_0(attentions)
         # attentions_tilde shape: [batch_size, n_nodes, n_nodes, proj_sets]
 
         x_norm = self.phi_equi(x, mask)
         # x_norm shape: [batch_size, n_sets, n_nodes, 3]
 
-       
         x_tilde = self.W6(x_norm.transpose(1, -1))
         # x_norm.transpose(1, -1) shape: [batch_size, 3, n_nodes, n_sets]
         # x_tilde shape: [batch_size, 3, n_nodes, proj_sets]
-        
 
         x_dists = x_tilde.unsqueeze(3) - x_tilde.unsqueeze(2)
         # x_dists shape: [batch_size, 3, n_nodes, n_nodes, proj_sets]
-
-
 
         lengths = torch.linalg.norm(x_dists, dim=1, keepdim=True)
         # lengths shape: [batch_size, 1, n_nodes, n_nodes, proj_sets]
         x_dists = x_dists / (lengths + self.eps)
         # generalised to protein conditioned case where x_dists.shape[2] = n_nodes+n_pnodes
         if x_dists.shape[2] != attentions_tilde.shape[1]:
-            x_dists = x_dists[:,:,:attentions_tilde.shape[1],:]        
+            x_dists = x_dists[:, :, : attentions_tilde.shape[1], :]
         aggregated_x_dists = torch.einsum(
             "bkniaj,bknaij->bknij",
             x_dists.unsqueeze(3),
@@ -323,13 +333,12 @@ class EquivariantAttention(torch.nn.Module):
         assert torch.allclose(r1, r2, atol=1e-4)
         """
 
-
         # $\sqrt{\sum_{j=1}^N{(\alpha_{i,j}^2)^k}}$
         weights = torch.sqrt((attentions_tilde**2).sum(dim=2))
         aggregated_x_dists = aggregated_x_dists * weights.unsqueeze(1)
         # output shape: [batch_size, n_nodes, n_nodes, n_sets, 3]
-        return self.W7(aggregated_x_dists).transpose(1,-1)
-    
+        return self.W7(aggregated_x_dists).transpose(1, -1)
+
 
 class GraphAttention(torch.nn.Module):
     def __init__(
@@ -346,14 +355,15 @@ class GraphAttention(torch.nn.Module):
         edge_out=False,
         coord_norm="length",
         protein_conditioning=False,
-        eps=1e-6
+        eps=1e-6,
     ):
         super().__init__()
         if edge_in and edge_out:
             raise ValueError("`edge_in` and `edge_out` cannot be both positive")
         if (edge_in or edge_out) and d_edge is None:
-            raise ValueError("`edge_in` or `edge_out` are positive but `d_edge` is None")
-
+            raise ValueError(
+                "`edge_in` or `edge_out` are positive but `d_edge` is None"
+            )
 
         d_attn = d_model
         n_attn_heads = d_message if n_attn_heads is None else n_attn_heads
@@ -362,16 +372,12 @@ class GraphAttention(torch.nn.Module):
         d_message_out = n_attn_heads + self.n_coord_sets
         if protein_conditioning:
             self.simple_lp_message = SimpleLigandProteinMessage(
-                d_model,
-                d_message_out,
-                n_coord_sets,
-                remove_com,
-                coord_norm
+                d_model, d_message_out, n_coord_sets, remove_com, coord_norm
             )
         if (d_edge is not None) and edge_out:
             d_message_out += d_edge
         if proj_sets is None:
-            proj_sets = n_coord_sets        
+            proj_sets = n_coord_sets
         self.pairwise_messages = LatentMessagePassing(
             d_model,
             d_message,
@@ -381,13 +387,23 @@ class GraphAttention(torch.nn.Module):
             d_message_hidden=d_message_hidden,
             d_edge=d_edge if edge_in else None,
         )
-        self.invariant_attention = InvariantAttention(d_model, n_attn_heads, d_attn=d_attn)
-        self.coordinate_attention = EquivariantAttention(n_coord_sets, remove_com=remove_com, proj_sets=proj_sets, coord_norm=coord_norm, eps=eps)
+        self.invariant_attention = InvariantAttention(
+            d_model, n_attn_heads, d_attn=d_attn
+        )
+        self.coordinate_attention = EquivariantAttention(
+            n_coord_sets,
+            remove_com=remove_com,
+            proj_sets=proj_sets,
+            coord_norm=coord_norm,
+            eps=eps,
+        )
         self.edge_in = edge_in
         self.edge_out = edge_out
         self.protein_conditioning = protein_conditioning
-            
-    def forward(self, x_ff, h_ff, adj_matrix, e, mask, px_ff=None, ph_ff=None, pmask=None):
+
+    def forward(
+        self, x_ff, h_ff, adj_matrix, e, mask, px_ff=None, ph_ff=None, pmask=None
+    ):
         """
          Args:
             x_ff (torch.Tensor): Updated Coordinate tensor from feedforward layer, shape [batch_size, n_sets, n_nodes, 3]
@@ -407,27 +423,31 @@ class GraphAttention(torch.nn.Module):
 
         """
         m, x_norm, h_norm = self.pairwise_messages(x_ff, h_ff, e, mask)
-        m_inv = m[:, :, :, :self.n_attn_heads]
+        m_inv = m[:, :, :, : self.n_attn_heads]
         m_equi = m[:, :, :, self.n_attn_heads : (self.n_attn_heads + self.n_coord_sets)]
         h_ff_original = h_ff.clone().to(h_ff.device)
         x_ff_original = x_ff.clone().to(x_ff.device)
         if (self.protein_conditioning) and (px_ff is not None):
             lp_m = self.simple_lp_message(x_norm, h_norm, px_ff, ph_ff, pmask)
-            lp_m_inv = lp_m[:, :, :, :self.n_attn_heads]
-            lp_m_equi = lp_m[:, :, :, self.n_attn_heads : (self.n_attn_heads + self.n_coord_sets)]
+            lp_m_inv = lp_m[:, :, :, : self.n_attn_heads]
+            lp_m_equi = lp_m[
+                :, :, :, self.n_attn_heads : (self.n_attn_heads + self.n_coord_sets)
+            ]
             # [batch_size, n_nodes, n_nodes+n_pnodes, n_attn_heads]
-            m_inv = torch.cat([m_inv, lp_m_inv], dim = -2)
+            m_inv = torch.cat([m_inv, lp_m_inv], dim=-2)
             # [batch_size, n_nodes, n_nodes+n_pnodes, n_coord_sets]
-            m_equi = torch.cat([m_equi, lp_m_equi], dim = -2)
+            m_equi = torch.cat([m_equi, lp_m_equi], dim=-2)
             # [batch_size, n_nodes+n_pnodes, d_model]
-            h_ff = torch.cat([h_ff, ph_ff], dim = -2)
+            h_ff = torch.cat([h_ff, ph_ff], dim=-2)
             # [batch_size, n_sets, n_nodes+n_pnodes, 3]
-            x_ff = torch.cat([x_ff, px_ff], dim = -2)
+            x_ff = torch.cat([x_ff, px_ff], dim=-2)
             mask = torch.cat([mask, pmask], dim=-1)
         h_out = h_ff_original + self.invariant_attention(h_ff, m_inv, adj_matrix)
-        x_out = x_ff_original + self.coordinate_attention(x_ff, m_equi, adj_matrix, mask)
+        x_out = x_ff_original + self.coordinate_attention(
+            x_ff, m_equi, adj_matrix, mask
+        )
         if self.edge_out:
-            m_e = m[:, :, :, (self.n_attn_heads + self.n_coord_sets): ]
+            m_e = m[:, :, :, (self.n_attn_heads + self.n_coord_sets) :]
             e_out = e + m_e if e is not None else m_e
             return x_out, h_out, e_out
         return x_out, h_out, None

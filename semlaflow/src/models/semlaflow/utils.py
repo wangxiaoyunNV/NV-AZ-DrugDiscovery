@@ -1,5 +1,6 @@
 import torch
 
+
 def _pad_edges(edges, max_edges, value=0):
     """Add fake edges to an edge tensor so that the shape matches max_edges
 
@@ -14,13 +15,12 @@ def _pad_edges(edges, max_edges, value=0):
     """
 
     num_edges = edges.size(0)
-    mask_kwargs = {
-        "dtype": torch.int64,
-        "device": edges.device
-    }
+    mask_kwargs = {"dtype": torch.int64, "device": edges.device}
 
     if num_edges > max_edges:
-        raise ValueError(f"Number of edges in edge tensor to be padded cannot be greater than max_edges.")
+        raise ValueError(
+            "Number of edges in edge tensor to be padded cannot be greater than max_edges."
+        )
 
     add_edges = max_edges - num_edges
 
@@ -36,7 +36,8 @@ def _pad_edges(edges, max_edges, value=0):
     pad_mask = torch.cat((zeros_mask, ones_mask), dim=0)
 
     return padded, pad_mask
-    
+
+
 def adj_from_node_mask(node_mask, self_connect=False):
     """Creates an edge mask from a given node mask assuming all nodes are fully connected excluding self-connections
 
@@ -122,7 +123,7 @@ def edges_from_adj(adj_matrix):
 
     # Pad each batch element by a seperate amount so that they can all be packed into a tensor
     # It might be possible to do this in batch form without iterating, but for now this will do
-    num_edges = adj_ones.sum(dim=(1,2)).tolist()
+    num_edges = adj_ones.sum(dim=(1, 2)).tolist()
     edge_tuples = list(adj_matrix.nonzero()[:, 1:].split(num_edges))
     padded = [_pad_edges(edges, max(num_edges), value=0) for edges in edge_tuples]
 
@@ -164,7 +165,9 @@ def edges_from_nodes(coords, k=None, node_mask=None, edge_format="adjacency"):
 
     # If node mask is None all nodes are real
     if node_mask is None:
-        node_mask = torch.ones((batch_size, num_nodes), device=coords.device, dtype=torch.int64)
+        node_mask = torch.ones(
+            (batch_size, num_nodes), device=coords.device, dtype=torch.int64
+        )
 
     adj_matrix = adj_from_node_mask(node_mask)
 

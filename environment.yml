@@ -23,6 +23,8 @@ dependencies:
   - pytorch>=2.3
   - pytorch-cuda=12.1
   - pip:
+      - black>=24.0
       - func_timeout==4.3.5
       - prolif
       - huggingface_hub>=0.24
+      - ruff>=0.6

@@ -6,7 +6,6 @@ from openbabel import openbabel as ob
 from openbabel import pybel
 import numpy as np
 
-
 warnings.filterwarnings("ignore", module="openbabel")
 ob_log_handler = pybel.ob.OBMessageHandler()
 ob_log_handler.SetOutputLevel(0)

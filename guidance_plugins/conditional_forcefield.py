@@ -63,7 +63,7 @@ def merge_protein_ligands(protein, ligand, th=5.0, verbose=False):
     to_remove = []
     for atom in ob.OBMolAtomIter(lprotein):
         if atom.HighestBondOrder() < 1:
-            if not atom.GetId() in ligand_protein_atom_ids:
+            if atom.GetId() not in ligand_protein_atom_ids:
                 # print("WARNING! Removing atom from ligand")
                 to_remove.append(atom)
     for atom in to_remove:
@@ -76,9 +76,9 @@ def compute_energy(
     protein: pybel.Molecule,
     requires_grad: bool = True,
     forcefield_name: str = "mmff94",
-    atom_only = False,
+    atom_only=False,
     th: float = 5.0,
-    steps = 1,
+    steps=1,
 ) -> Tuple[float, np.ndarray]:
     pocket_ligand, ligand_atom_ids = merge_protein_ligands(
         protein.OBMol, ligand.OBMol, th=th
@@ -130,7 +130,7 @@ def compute_energy(
                     gradient = np.zeros((n_atom, 3))
                     break
                 else:
-                    gradient[i, :] += force_xyz 
+                    gradient[i, :] += force_xyz
     return total_energy, gradient / len(e_fns)
 
 
@@ -140,7 +140,7 @@ def score(
     protein_path: str,
     requires_grad: bool = True,
     th: float = 5.0,
-    atom_only: bool = False
+    atom_only: bool = False,
 ) -> Tuple[List[float], np.ndarray]:
     """
     xt_pos : batch x num_atom x 3

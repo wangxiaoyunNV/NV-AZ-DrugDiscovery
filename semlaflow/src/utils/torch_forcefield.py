@@ -4,27 +4,35 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 import torch
 
-
 MDYNE_A_TO_KCAL_MOL = 143.9325
+
 
 # https://www.charmm-gui.org/charmmdoc/mmff.html
 class TorchMMFF94:
     def __init__(self, protein=None, th=1.5, device="cpu"):
         self.device = device
-        self.th = th 
+        self.th = th
         self.protein = protein
         if self.protein:
-            self.X = torch.tensor(protein.GetConformer().GetPositions(),
-                          dtype=torch.float32,
-                          device=self.device)
+            self.X = torch.tensor(
+                protein.GetConformer().GetPositions(),
+                dtype=torch.float32,
+                device=self.device,
+            )
         try:
             self.protein_prop = AllChem.MMFFGetMoleculeProperties(protein)
             # A bit ugly but efficient
             m = self.protein.GetNumAtoms()
-            self.protein_eps_vdw = torch.zeros((m,), dtype=torch.float32, device=self.device)
-            self.protein_r_dist_vdw = 1e-3 + torch.zeros((m,), dtype=torch.float32, device=self.device)
-            self.protein_Q_ele = torch.zeros((m,), dtype=torch.float32, device=self.device)
-            
+            self.protein_eps_vdw = torch.zeros(
+                (m,), dtype=torch.float32, device=self.device
+            )
+            self.protein_r_dist_vdw = 1e-3 + torch.zeros(
+                (m,), dtype=torch.float32, device=self.device
+            )
+            self.protein_Q_ele = torch.zeros(
+                (m,), dtype=torch.float32, device=self.device
+            )
+
             for j in range(m):
                 _, _, _rdistj, _epsj = self.protein_prop.GetMMFFVdWParams(j, j)
                 self.protein_eps_vdw[j] = _epsj
@@ -57,10 +65,10 @@ class TorchMMFF94:
         eps = torch.zeros((n, n), dtype=torch.float32, device=self.device)
         r_dist = 1e-3 + torch.zeros((n, n), dtype=torch.float32, device=self.device)
         for i in range(mol.GetNumAtoms()):
-            for j in range(i+1, mol.GetNumAtoms()):
+            for j in range(i + 1, mol.GetNumAtoms()):
                 path = Chem.GetShortestPath(mol, i, j)
                 _rdist_un, _eps_un, _rdist, _eps = ff_prop.GetMMFFVdWParams(i, j)
-                
+
                 if len(path) < 4:
                     _eps = 0.0
                 # if dist[i, j] > 100:
@@ -68,10 +76,10 @@ class TorchMMFF94:
                 # elif len(path) > 4:
                 #     _rdist = _rdist_un
                 #     _eps = _eps_un
-                eps[i,j] = _eps
-                r_dist[i,j] = _rdist
-                eps[j,i] = _eps
-                r_dist[j,i] = _rdist
+                eps[i, j] = _eps
+                r_dist[i, j] = _rdist
+                eps[j, i] = _eps
+                r_dist[j, i] = _rdist
         self.params["e_vdw"] = [eps, r_dist]
 
     def _e_ele_setup(self):
@@ -82,14 +90,14 @@ class TorchMMFF94:
         den = torch.zeros((n, n), dtype=torch.float32, device=self.device)
         for i in range(mol.GetNumAtoms()):
             qi = ff_prop.GetMMFFPartialCharge(i)
-            for j in range(i+1, mol.GetNumAtoms()):
+            for j in range(i + 1, mol.GetNumAtoms()):
                 qj = ff_prop.GetMMFFPartialCharge(j)
                 path = Chem.GetShortestPath(mol, i, j)
-                Q[i,j] = qi * qj
+                Q[i, j] = qi * qj
                 if len(path) == 4:
-                    den[i,j] = sc1_4
+                    den[i, j] = sc1_4
                 elif len(path) > 4:
-                    den[i,j] = 1.0
+                    den[i, j] = 1.0
         self.params["e_ele"] = [Q, den]
 
     def _e_bond_setup(self):
@@ -101,7 +109,7 @@ class TorchMMFF94:
         for bond in mol.GetBonds():
             i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
             btype, _kbond, _rdist = ff_prop.GetMMFFBondStretchParams(mol, i, j)
-                
+
             # if len(path) < 4:
             #     _eps = 0.0
             # if dist[i, j] > 100:
@@ -109,29 +117,31 @@ class TorchMMFF94:
             # elif len(path) > 4:
             #     _rdist = _rdist_un
             #     _eps = _eps_un
-            kbond[i,j] = _kbond
-            r_dist[i,j] = _rdist
-            kbond[j,i] = _kbond
-            r_dist[j,i] = _rdist
-            mask[i,j] = 1
+            kbond[i, j] = _kbond
+            r_dist[i, j] = _rdist
+            kbond[j, i] = _kbond
+            r_dist[j, i] = _rdist
+            mask[i, j] = 1
         self.params["e_bond"] = [kbond, r_dist, mask]
-  
+
     def _e_angle_setup(self):
         mol, ff_prop = self.mol, self.ff_prop
         idx = []
         kbonds = []
         theta0s = []
-        for p in Chem.FindAllPathsOfLengthN(mol, 3, useBonds=False, useHs=True, onlyShortestPaths=True):
+        for p in Chem.FindAllPathsOfLengthN(
+            mol, 3, useBonds=False, useHs=True, onlyShortestPaths=True
+        ):
             idx.append(tuple(p))
             angletype, kbond, theta0 = ff_prop.GetMMFFAngleBendParams(mol, *p)
             kbonds.append(kbond)
             theta0s.append(theta0)
-        
+
         idx = torch.tensor(idx, device=self.device)
         kbonds = torch.tensor(kbonds, dtype=torch.float32, device=self.device)
         theta0s = torch.tensor(theta0s, dtype=torch.float32, device=self.device)
         self.params["e_angle"] = [idx, kbonds, theta0s]
-   
+
     def _e_oop_setup(self):
         mol, ff_prop = self.mol, self.ff_prop
         valid_quadruples = []
@@ -139,7 +149,7 @@ class TorchMMFF94:
         for atom in mol.GetAtoms():
             center_idx = atom.GetIdx()
             neighbors = [n.GetIdx() for n in atom.GetNeighbors()]
-            
+
             if len(neighbors) >= 3:
                 for triplet in itertools.combinations(neighbors, 3):
                     for perm in itertools.permutations(triplet):
@@ -154,7 +164,6 @@ class TorchMMFF94:
         koops = torch.tensor(koops, dtype=torch.float32, device=self.device)
         self.params["e_oop"] = [valid_quadruples, koops]
 
-
     def _e_stretch_bend_setup(self):
         mol, ff_prop = self.mol, self.ff_prop
         idx = []
@@ -162,19 +171,26 @@ class TorchMMFF94:
         rij, rkj = [], []
         theta_ijk = []
 
-        for p in Chem.FindAllPathsOfLengthN(mol, 3, useBonds=False, useHs=True, onlyShortestPaths=False):
+        for p in Chem.FindAllPathsOfLengthN(
+            mol, 3, useBonds=False, useHs=True, onlyShortestPaths=False
+        ):
             i, j, k = tuple(p)
             params1 = ff_prop.GetMMFFStretchBendParams(mol, i, j, k)
             params2 = ff_prop.GetMMFFAngleBendParams(mol, i, j, k)
             params3 = ff_prop.GetMMFFBondStretchParams(mol, i, j)
             params4 = ff_prop.GetMMFFBondStretchParams(mol, j, k)
-            
-            if (params1 is not None) and (params2 is not None) and (params3 is not None) and (params4 is not None):
+
+            if (
+                (params1 is not None)
+                and (params2 is not None)
+                and (params3 is not None)
+                and (params4 is not None)
+            ):
                 _stretch_bend_type, _kbaIJK, _kbaKJI = params1
                 _, _, _theta0 = params2
                 _, _, _rij = params3
                 _, _, _rkj = params4
-                idx.append((i,j,k))
+                idx.append((i, j, k))
                 kbaIJK.append(_kbaIJK)
                 kbaKJI.append(_kbaKJI)
                 rij.append(_rij)
@@ -183,9 +199,9 @@ class TorchMMFF94:
 
         idx = torch.tensor(idx, device=self.device)
         kbaIJK = torch.tensor(kbaIJK, dtype=torch.float32, device=self.device)
-        kbaKJI = torch.tensor(kbaKJI, dtype=torch.float32, device=self.device)      
+        kbaKJI = torch.tensor(kbaKJI, dtype=torch.float32, device=self.device)
         rij = torch.tensor(rij, dtype=torch.float32, device=self.device)
-        rkj = torch.tensor(rkj, dtype=torch.float32, device=self.device) 
+        rkj = torch.tensor(rkj, dtype=torch.float32, device=self.device)
         theta_ijk = torch.tensor(theta_ijk, dtype=torch.float32, device=self.device)
         self.params["e_stretch_bend"] = [idx, kbaIJK, kbaKJI, rij, rkj, theta_ijk]
 
@@ -211,19 +227,19 @@ class TorchMMFF94:
                 i_idx = i.GetIdx()
                 if i_idx == k_idx:
                     continue
-                for l in k.GetNeighbors():
-                    l_idx = l.GetIdx()
+                for neighbor in k.GetNeighbors():
+                    l_idx = neighbor.GetIdx()
                     if l_idx == j_idx:
                         continue
                     p = (i_idx, j_idx, k_idx, l_idx)
                     params = ff_prop.GetMMFFTorsionParams(mol, *p)
-                    if (params is not None):
+                    if params is not None:
                         _, _V1, _V2, _V3 = params
                         V1.append(_V1)
                         V2.append(_V2)
                         V3.append(_V3)
                         idx.append(p)
-        
+
         idx = torch.tensor(idx, device=self.device)
         V1 = torch.tensor(V1, dtype=torch.float32, device=self.device)
         V2 = torch.tensor(V2, dtype=torch.float32, device=self.device)
@@ -242,13 +258,12 @@ class TorchMMFF94:
             _, _, _rdisti, _epsi = ff_prop.GetMMFFVdWParams(i, i)
             eps[i] = (_epsi * self.protein_eps_vdw) ** 0.5
             r_dist[i] = _rdisti * 0.5 + self.protein_r_dist_vdw * 0.5
-        
+
         self.params["e_vdw_ligand_protein"] = [eps, r_dist]
 
     def _e_ele_ligand_protein_setup(self):
         mol, ff_prop = self.mol, self.ff_prop
         protein = self.protein
-        sc1_4 = 0.75
         n = mol.GetNumAtoms()
         m = protein.GetNumAtoms()
         Q = torch.zeros((n, m), dtype=torch.float32, device=self.device)
@@ -275,9 +290,7 @@ class TorchMMFF94:
         bTerm = vdw2 * R_star_ij7 / (dist7 + vdw2m1 * R_star_ij7 + 1e-8) - 2.0
         res = eps * aTerm7 * bTerm
         i, j = torch.triu_indices(res.size(0), res.size(1), offset=1, device=res.device)
-        return res[i,j].sum()
-
-
+        return res[i, j].sum()
 
     # Non-bound interaction
     def e_ele(self, dist):
@@ -288,12 +301,10 @@ class TorchMMFF94:
         #     corr_dist *= corr_dist
         res = diel * Q / corr_dist * den
         i, j = torch.triu_indices(res.size(0), res.size(1), offset=1, device=res.device)
-        return res[i,j].sum()
-
+        return res[i, j].sum()
 
     def e_bond(self, dist):
-        kbond, r_dist, mask = self.params["e_bond"]  
-
+        kbond, r_dist, mask = self.params["e_bond"]
 
         delta_r = dist - r_dist
         delta_r2 = delta_r * delta_r
@@ -301,24 +312,24 @@ class TorchMMFF94:
         c1 = MDYNE_A_TO_KCAL_MOL
         cs = -2.0
         c3 = 7.0 / 12.0
-        res = (0.5 * c1 * kbond * delta_r2 * (1.0 + cs * delta_r + c3 * cs * cs * delta_r2))
+        res = (
+            0.5 * c1 * kbond * delta_r2 * (1.0 + cs * delta_r + c3 * cs * cs * delta_r2)
+        )
         return (res * mask).sum()
-
 
     def e_angle(self, x):
         idx, kbonds, theta0s = self.params["e_angle"]
-         
-        
-        p1 = x[idx[...,0]]
-        p2 = x[idx[...,1]]
-        p3 = x[idx[...,2]]
+
+        p1 = x[idx[..., 0]]
+        p2 = x[idx[..., 1]]
+        p3 = x[idx[..., 2]]
         p12 = p1 - p2
-        p32 = p3 - p2 
-        dist1 = ((p12**2).sum(-1) + 1e-8)**0.5
-        dist2 = ((p32**2).sum(-1) + 1e-8)**0.5
+        p32 = p3 - p2
+        dist1 = ((p12**2).sum(-1) + 1e-8) ** 0.5
+        dist2 = ((p32**2).sum(-1) + 1e-8) ** 0.5
         cos_theta = (p12 * p32).sum(-1) / dist1 / dist2
-        theta = torch.arccos(torch.clip(cos_theta, -1., 1.))
-        angle  = 180.0 / torch.pi * theta - theta0s
+        theta = torch.arccos(torch.clip(cos_theta, -1.0, 1.0))
+        angle = 180.0 / torch.pi * theta - theta0s
         cb = -0.006981317
         c2 = MDYNE_A_TO_KCAL_MOL * torch.pi / 180.0 * torch.pi / 180.0
         # if is_linear:
@@ -326,13 +337,12 @@ class TorchMMFF94:
         res = 0.5 * c2 * kbonds * angle * angle * (1.0 + cb * angle)
         return res.sum()
 
-
     def e_oop(self, x):
-        valid_quadruples, koops = self.params["e_oop"] 
+        valid_quadruples, koops = self.params["e_oop"]
         # ijkl
-        rji = x[valid_quadruples[...,0]] - x[valid_quadruples[...,1]]
-        rjk = x[valid_quadruples[...,2]] - x[valid_quadruples[...,1]]
-        rjl = x[valid_quadruples[...,3]] - x[valid_quadruples[...,1]]
+        rji = x[valid_quadruples[..., 0]] - x[valid_quadruples[..., 1]]
+        rjk = x[valid_quadruples[..., 2]] - x[valid_quadruples[..., 1]]
+        rjl = x[valid_quadruples[..., 3]] - x[valid_quadruples[..., 1]]
 
         rji = rji / torch.sqrt(torch.sum(rji**2, -1, keepdims=True) + 1e-8)
         rjk = rjk / torch.sqrt(torch.sum(rjk**2, -1, keepdims=True) + 1e-8)
@@ -344,17 +354,16 @@ class TorchMMFF94:
         sin_chi = torch.clip(sin_chi, -1.0, 1.0)
 
         c2 = MDYNE_A_TO_KCAL_MOL * torch.pi / 180.0 * torch.pi / 180.0
-        chi = 180.0 / torch.pi *  torch.arcsin(sin_chi)
+        chi = 180.0 / torch.pi * torch.arcsin(sin_chi)
         # for some reason we count twice...
         # There is something in combination + permutations
-        return (0.5 * c2 * koops * chi * chi).sum() /  2.0 
-
+        return (0.5 * c2 * koops * chi * chi).sum() / 2.0
 
     def e_stretch_bend(self, x):
         idx, kbaIJK, kbaKJI, rij, rkj, theta_ijk = self.params["e_stretch_bend"]
 
-        dij = x[idx[...,0]] - x[idx[...,1]]
-        dkj = x[idx[...,2]] - x[idx[...,1]]
+        dij = x[idx[..., 0]] - x[idx[..., 1]]
+        dkj = x[idx[..., 2]] - x[idx[..., 1]]
 
         den1 = ((dij**2).sum(-1) + 1e-8) ** 0.5
         den2 = ((dkj**2).sum(-1) + 1e-8) ** 0.5
@@ -367,29 +376,28 @@ class TorchMMFF94:
         e = factor * (kbaIJK * (den1 - rij) + kbaKJI * (den2 - rkj))
         return e.sum()
 
-
     def e_torsion(self, x):
         idx, V1, V2, V3 = self.params["e_torsion"]
-        r1 = x[idx[...,0]] - x[idx[...,1]]
-        r2 = x[idx[...,2]] - x[idx[...,1]]
-        r3 = x[idx[...,1]] - x[idx[...,2]]
-        r4 = x[idx[...,3]] - x[idx[...,2]]
-        
-        
+        r1 = x[idx[..., 0]] - x[idx[..., 1]]
+        r2 = x[idx[..., 2]] - x[idx[..., 1]]
+        r3 = x[idx[..., 1]] - x[idx[..., 2]]
+        r4 = x[idx[..., 3]] - x[idx[..., 2]]
+
         t1 = torch.cross(r1, r2, dim=-1)
         t2 = torch.cross(r3, r4, dim=-1)
 
-        t1_norm = (torch.sum(t1 ** 2, -1) + 1e-8)**0.5
-        t2_norm = (torch.sum(t2 ** 2, -1) + 1e-8)**0.5
+        t1_norm = (torch.sum(t1**2, -1) + 1e-8) ** 0.5
+        t2_norm = (torch.sum(t2**2, -1) + 1e-8) ** 0.5
 
         cos_phi = (t1 * t2).sum(-1) / (t1_norm * t2_norm)
         cos_phi = torch.clip(cos_phi, -1.0, 1.0)
-        
+
         cos2_phi = 2.0 * cos_phi * cos_phi - 1.0
         cos3_phi = cos_phi * (2.0 * cos2_phi - 1.0)
-        res = (0.5 * (V1 * (1.0 + cos_phi) + V2 * (1.0 - cos2_phi) + V3 * (1.0 + cos3_phi)))
+        res = 0.5 * (
+            V1 * (1.0 + cos_phi) + V2 * (1.0 - cos2_phi) + V3 * (1.0 + cos3_phi)
+        )
         return res.sum()
-
 
     def e_vdw_ligand_protein(self, dist):
         eps, r_dist = self.params["e_vdw_ligand_protein"]
@@ -409,7 +417,6 @@ class TorchMMFF94:
         bTerm = vdw2 * R_star_ij7 / (dist7 + vdw2m1 * R_star_ij7 + 1e-8) - 2.0
         res = eps * aTerm7 * bTerm
         return res.sum()
-        
 
     def e_ele_ligand_protein(self, dist):
         Q = self.params["e_ele_ligand_protein"][0]
@@ -420,19 +427,16 @@ class TorchMMFF94:
         #     corr_dist *= corr_dist
         res = diel * Q / corr_dist * mask
         return res.sum()
-        
 
     def forward(self, x):
-        protein = self.protein 
-        protein_prop = self.protein_prop
         # protein_prop = AllChem.MMFFGetMoleculeProperties(protein)
-        
+
         # x = torch.tensor(mol.GetConformer().GetPositions(),
-        #                  dtype=torch.float32, 
+        #                  dtype=torch.float32,
         #                  device=self.device,
         #                  requires_grad=True)
-        
-        dist = (torch.sum((x[:, None] - x[None])**2, -1) + 1e-8)**0.5
+
+        dist = (torch.sum((x[:, None] - x[None]) ** 2, -1) + 1e-8) ** 0.5
         loss1 = self.e_vdw(dist)
         loss2 = self.e_bond(dist)
         loss3 = self.e_angle(x)
@@ -443,31 +447,31 @@ class TorchMMFF94:
         loss = loss1 + loss2 + loss3 + loss4 + loss5 + loss6 + loss7
         ligand_loss = loss.item()
 
-
-        # protein part 
-        if self.protein is not None: 
-            dist_ligand_protein = (((x[:, None] - self.X[None].detach())**2).sum(-1) + 1e-8)**0.5
+        # protein part
+        if self.protein is not None:
+            dist_ligand_protein = (
+                ((x[:, None] - self.X[None].detach()) ** 2).sum(-1) + 1e-8
+            ) ** 0.5
             # protein_ligand_dists = ((x[:, None] - self.X[None].detach())**2).sum(-1)
             # protein_atom_idx = torch.unique(torch.where(protein_ligand_dists < (self.th**2))[1])
             # protein_atom_idx = protein_atom_idx.cpu().numpy().tolist()
             # Xpocket = self.X[protein_atom_idx]
             # del protein_ligand_dists
             # dist_ligand_protein = (torch.sum((x[:, None] - Xpocket[None])**2, -1) + 1e-8)**0.5
-            
+
             if self.protein_prop is not None:
                 loss8 = self.e_vdw_ligand_protein(dist_ligand_protein)
                 loss9 = self.e_ele_ligand_protein(dist_ligand_protein)
-                loss = loss + loss8 + loss9 # + loss10
+                loss = loss + loss8 + loss9  # + loss10
             else:
                 loss10 = torch.relu(self.th - dist_ligand_protein).sum()
                 loss = loss + loss10
         # loss.backward()
         return loss, ligand_loss
 
-
     def test(self, mol):
         prop = AllChem.MMFFGetMoleculeProperties(mol)
-        prop.SetMMFFAngleTerm(False) 
+        prop.SetMMFFAngleTerm(False)
         prop.SetMMFFBondTerm(True)
         prop.SetMMFFEleTerm(False)
         prop.SetMMFFOopTerm(False)
@@ -477,5 +481,3 @@ class TorchMMFF94:
         ff = AllChem.MMFFGetMoleculeForceField(mol, prop)
         energy = ff.CalcEnergy()
         print(energy)
-        
-

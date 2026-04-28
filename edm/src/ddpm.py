@@ -213,8 +213,7 @@ class ContinuosDiffusionSampler(torch.nn.Module):
             sqrt_recipm1_alphas_cumprod = sqrt_recipm1_alphas_cumprod.unsqueeze(-1)
         num = x_t_pos - x_0_hat_pos * sqrt_recip_alphas_cumprod
         return num / sqrt_recipm1_alphas_cumprod
-    
-    
+
     @torch.no_grad()
     def predict_x0_hat_from_eps(self, eps_pos, x_t_pos, t, mask=None):
         sqrt_recip_alphas_cumprod = torch.sqrt(self.bar_alphas[t])
@@ -222,10 +221,11 @@ class ContinuosDiffusionSampler(torch.nn.Module):
         for _ in eps_pos.shape[1:]:
             sqrt_recip_alphas_cumprod = sqrt_recip_alphas_cumprod.unsqueeze(-1)
             sqrt_recipm1_alphas_cumprod = sqrt_recipm1_alphas_cumprod.unsqueeze(-1)
-    
-        return (x_t_pos - eps_pos * sqrt_recipm1_alphas_cumprod) / sqrt_recip_alphas_cumprod
 
-    
+        return (
+            x_t_pos - eps_pos * sqrt_recipm1_alphas_cumprod
+        ) / sqrt_recip_alphas_cumprod
+
     @torch.no_grad()
     def update_eps_pos(self, eps_pos, guidance, t, beta):
         sqrt_recip_alphas_cumprod = torch.sqrt(1 / self.bar_alphas[t])
@@ -234,7 +234,6 @@ class ContinuosDiffusionSampler(torch.nn.Module):
         new_eps_pos = eps_pos - beta * sqrt_recip_alphas_cumprod * guidance
         return new_eps_pos
 
-    
     @torch.no_grad()
     def sample_diffusion_step(self, x_0_hat, x_t, t, mask, deterministic=False):
         x_t_minus_1 = self.q_posterior(x_0=x_0_hat, x_t=x_t, t=t, mask=mask)
@@ -336,7 +335,7 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
         t: time. torch.Tensor of size (B,)
         """
         t = t.ravel()
-        assert (type(X_t_minus_1) == list) or (type(X_t_minus_1) == torch.Tensor)
+        assert isinstance(X_t_minus_1, (list, torch.Tensor))
         # q(x_t | x_{t-1})
         return_list = True
         if not isinstance(X_t_minus_1, list):
@@ -367,7 +366,7 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
         t: time. torch.Tensor of size (B,)
         """
         t = t.ravel()
-        assert (type(X_0) == list) or (type(X_0) == torch.Tensor)
+        assert isinstance(X_0, (list, torch.Tensor))
 
         return_list = True
         if not isinstance(X_0, list):
@@ -402,8 +401,8 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
             t_minus_one < 0, torch.zeros_like(t_minus_one), t_minus_one
         )
 
-        assert (type(X_t) == list) or (type(X_t) == torch.Tensor)
-        assert (type(X_0) == list) or (type(X_0) == torch.Tensor)
+        assert isinstance(X_t, (list, torch.Tensor))
+        assert isinstance(X_0, (list, torch.Tensor))
 
         return_list = True
         if not isinstance(X_0, list):
@@ -558,7 +557,7 @@ class MultiCategoricalDiffusionSampler(torch.nn.Module):
             return loss.sum() / (np.log(2) * (mask == 0).sum().float())
 
         else:
-            raise NotImplementError
+            raise NotImplementedError
 
     def sample_time(self, b, method="uniform"):
         if method == "importance":

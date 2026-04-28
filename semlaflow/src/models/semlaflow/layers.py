@@ -1,23 +1,23 @@
 import torch
 
-
 """
 Masks are always boolean tensors, where a value of 1 indicates masking, and a value of 0 indicates 
 no masking.
 """
+
 
 class EquiNorm(torch.nn.Module):
     """Coordinate normalisation layer for coordinate sets with inductive bias towards molecules
 
     This layer allows 3 different types of coordinate normalisation (defined in the norm argument):
         1. 'none' - The coordinates are zero-centred and multiplied by learnable weights
-        2. 'gvp' - Coords are zero-centred, scaled by learnable weights and each is scaled by 
+        2. 'gvp' - Coords are zero-centred, scaled by learnable weights and each is scaled by
            sqrt(n_sets) / ||x_i||_2
-        3. 'length' - Coords are zero-centred, multiplied by learnable weights and scaled by 
+        3. 'length' - Coords are zero-centred, multiplied by learnable weights and scaled by
            1 / avg vector length
 
-    Note that 'length' provides the same coordinate normalisation that is commonly used in current 
-    models but adapted to multiple coordinate sets, thereby allowing easier comparison to existing 
+    Note that 'length' provides the same coordinate normalisation that is commonly used in current
+    models but adapted to multiple coordinate sets, thereby allowing easier comparison to existing
     approaches.
     """
 
@@ -50,15 +50,15 @@ class EquiNorm(torch.nn.Module):
         inv_mask = (~mask).unsqueeze(-1).float()
         n_atoms = inv_mask.sum(dim=-2, keepdim=True)
         # prevent bad masking
-        n_atoms = torch.clamp(n_atoms, min=1.)
-        
+        n_atoms = torch.clamp(n_atoms, min=1.0)
+
         if self.remove_com:
             com = (x * inv_mask).sum(dim=-2, keepdim=True) / n_atoms
             x = (x - com) * inv_mask
         else:
             x = x * inv_mask
         # END COM
-        
+
         lengths = torch.linalg.vector_norm(x, dim=-1, keepdim=True)
 
         if self.norm == "length":
@@ -78,12 +78,14 @@ class EquiNorm(torch.nn.Module):
     def reset_parameters(self):
         torch.nn.init.ones_(self.weight)
 
-  
+
 class InvNorm(torch.nn.Module):
     def __init__(self, d_model):
         super().__init__()
-        self.norm = torch.nn.Sequential(torch.nn.LayerNorm(d_model),)
-        
+        self.norm = torch.nn.Sequential(
+            torch.nn.LayerNorm(d_model),
+        )
+
     def forward(self, x):
         return self.norm(x)
 
@@ -103,7 +105,7 @@ class BondRefine(torch.nn.Module):
         self.message_mlp = torch.nn.Sequential(
             torch.nn.Linear(in_feats, d_ff),
             torch.nn.SiLU(inplace=False),
-            torch.nn.Linear(d_ff, d_edge)
+            torch.nn.Linear(d_ff, d_edge),
         )
 
     def forward(self, x, h, e, mask):

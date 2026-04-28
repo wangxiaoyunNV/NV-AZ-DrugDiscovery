@@ -41,7 +41,9 @@ def main():
 
     # OpenBabel ships cleanly only via conda
     if not run_command("conda install -c conda-forge openbabel -y", "OpenBabel"):
-        print("Failed to install OpenBabel. Please install manually: conda install -c conda-forge openbabel")
+        print(
+            "Failed to install OpenBabel. Please install manually: conda install -c conda-forge openbabel"
+        )
 
     # Pip packages (excluding torch — installed separately with CUDA index)
     packages = [

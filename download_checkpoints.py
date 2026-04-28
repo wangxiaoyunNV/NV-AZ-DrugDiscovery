@@ -11,19 +11,23 @@ from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
-
 HF_REPO = "xiaoyunw/force-field-guidance-checkpoints"
 
 # (path-in-hf-repo, destination-relative-to-this-file)
 FILES = [
-    ("edm/conditional_model_updates_487_epochs.ckpt",
-     "edm/checkpoints/conditional_model_updates_487_epochs.ckpt"),
-    ("edm/model_updates_738999.ckpt",
-     "edm/checkpoints/model_updates_738999.ckpt"),
-    ("semlaflow/chpt_1743387578_299_1265.pt",
-     "semlaflow/checkpoints/chpt_1743387578_299_1265.pt"),
-    ("semlaflow/model_1743387578_299_1265.pt",
-     "semlaflow/checkpoints/model_1743387578_299_1265.pt"),
+    (
+        "edm/conditional_model_updates_487_epochs.ckpt",
+        "edm/checkpoints/conditional_model_updates_487_epochs.ckpt",
+    ),
+    ("edm/model_updates_738999.ckpt", "edm/checkpoints/model_updates_738999.ckpt"),
+    (
+        "semlaflow/chpt_1743387578_299_1265.pt",
+        "semlaflow/checkpoints/chpt_1743387578_299_1265.pt",
+    ),
+    (
+        "semlaflow/model_1743387578_299_1265.pt",
+        "semlaflow/checkpoints/model_1743387578_299_1265.pt",
+    ),
 ]
 
 
@@ -45,6 +49,7 @@ def main():
             dest.symlink_to(cached)
         except OSError:
             import shutil
+
             shutil.copy2(cached, dest)
 
     print("Done. Checkpoints are ready.")

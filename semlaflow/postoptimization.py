@@ -7,7 +7,6 @@ import torch
 
 from src.utils.torch_forcefield import TorchMMFF94
 
-
 if __name__ == "__main__":
     protein_path = Path(sys.argv[1])
     ligand_path = Path(sys.argv[2])
@@ -28,7 +27,12 @@ if __name__ == "__main__":
                 _mol.UpdatePropertyCache()
                 Chem.GetSSSR(_mol)
                 conf = _mol.GetConformer()
-                x = torch.tensor(conf.GetPositions(), device=device, dtype=torch.float32, requires_grad=True)
+                x = torch.tensor(
+                    conf.GetPositions(),
+                    device=device,
+                    dtype=torch.float32,
+                    requires_grad=True,
+                )
                 try:
                     ff.setup(_mol)
                     opt = torch.optim.Adam([x], lr=0.1)
@@ -41,13 +45,13 @@ if __name__ == "__main__":
                             print(pid, mid, loss.item(), ligand_ff)
                         if i == 499:
                             print(pid, mid, loss.item(), ligand_ff)
-                    for i,p in enumerate(x.detach().cpu().numpy()):
+                    for i, p in enumerate(x.detach().cpu().numpy()):
                         conf.SetAtomPosition(i, Point3D(*p.tolist()))
                     new_mols.append(_mol)
                 except Exception:
                     new_mols.append(mol)
     except Exception:
-       pass
+        pass
     writer = Chem.SDWriter(output_path)
     for m in new_mols:
         writer.write(m)

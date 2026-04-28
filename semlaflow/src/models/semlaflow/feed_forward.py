@@ -8,18 +8,19 @@ Masks are always boolean tensors, where a value of 1 indicates masking, and a va
 no masking.
 """
 
+
 class InvariantMLP(torch.nn.Module):
-    r"""Implements $h^{\text{ff}}_i = h_i + \Phi_{\theta}(\tilde{h}_i, \| \phi_{equi}(x_i) \|)$ Eq.3
-    """
+    r"""Implements $h^{\text{ff}}_i = h_i + \Phi_{\theta}(\tilde{h}_i, \| \phi_{equi}(x_i) \|)$ Eq.3"""
+
     def __init__(self, d_model, n_coord_sets, d_ff=None):
         super().__init__()
-        
+
         d_ff = d_model * 4 if d_ff is None else d_ff
 
         self.Phi = torch.nn.Sequential(
             torch.nn.Linear(d_model + n_coord_sets, d_ff),
             torch.nn.SiLU(inplace=False),
-            torch.nn.Linear(d_ff, d_model)
+            torch.nn.Linear(d_ff, d_model),
         )
 
     def forward(self, x, h, x_norm, h_norm):
@@ -42,9 +43,10 @@ class InvariantMLP(torch.nn.Module):
 
 
 class EquivariantMLP(torch.nn.Module):
-    r"""Implements $x^{\text{ff}}_i = x_i + W^2_{\theta} (\sum_{j=1}^{d_{equi}} \tilde{x}^j_i \otimes 
-                   \Psi_{\theta}(\tilde{h}_i))$ Eq.4
+    r"""Implements $x^{\text{ff}}_i = x_i + W^2_{\theta} (\sum_{j=1}^{d_{equi}} \tilde{x}^j_i \otimes
+    \Psi_{\theta}(\tilde{h}_i))$ Eq.4
     """
+
     def __init__(self, d_model, n_coord_sets, proj_sets=None):
         """
         proj_sets is an integer for increasing/decreasing the number of coordinate sets.
@@ -55,7 +57,7 @@ class EquivariantMLP(torch.nn.Module):
         self.Psi = torch.nn.Sequential(
             torch.nn.Linear(d_model, proj_sets),
             torch.nn.SiLU(inplace=False),
-            torch.nn.Linear(proj_sets, proj_sets)
+            torch.nn.Linear(proj_sets, proj_sets),
         )
         self.W1 = torch.nn.Linear(n_coord_sets, proj_sets, bias=False)
         self.W2 = torch.nn.Linear(proj_sets, n_coord_sets, bias=False)
@@ -78,7 +80,7 @@ class EquivariantMLP(torch.nn.Module):
         # N: n_nodes
 
         psi = self.Psi(h_norm).unsqueeze(1)
-        x_tilde = self.W1(x_norm.transpose(1, -1)) # -1 -> 3
+        x_tilde = self.W1(x_norm.transpose(1, -1))  # -1 -> 3
         # Output dims:
         # inv_feats shape [B, 1, N, P]
         # proj_sets shape [B, 3, N, P]
@@ -87,25 +89,35 @@ class EquivariantMLP(torch.nn.Module):
         attentions = x_tilde.unsqueeze(-2) * psi.unsqueeze(-1)
         # Output dims:
         # attentions shape [B, 1, N, P, 1] * [B, 3, N, 1, P] = [B, 3, N, P, P]
-        
+
         attentions = attentions.sum(-1)
         # attentions shape [B, 3, N, P]
 
-        x_ff = x + self.W2(attentions).transpose(1, -1) # -1 -> 3
+        x_ff = x + self.W2(attentions).transpose(1, -1)  # -1 -> 3
         # attentions shape [B, N, P, 3]
         return x_ff
 
 
 class FeedForward(torch.nn.Module):
-    """Implements Eq. 2, 3 (InvariantMLP) and 4 (EquivariantMLP)
-    """
-    def __init__(self, d_model, n_coord_sets, remove_com, d_ff=None, proj_sets=None, coord_norm="length"):
+    """Implements Eq. 2, 3 (InvariantMLP) and 4 (EquivariantMLP)"""
+
+    def __init__(
+        self,
+        d_model,
+        n_coord_sets,
+        remove_com,
+        d_ff=None,
+        proj_sets=None,
+        coord_norm="length",
+    ):
         super().__init__()
         self.phi_equi = EquiNorm(n_coord_sets, norm=coord_norm, remove_com=remove_com)
         self.phi_inv = InvNorm(d_model)
         self.invariant_mlp = InvariantMLP(d_model, n_coord_sets, d_ff=d_ff)
-        self.equivariant_mlp = EquivariantMLP(d_model, n_coord_sets, proj_sets=proj_sets)
-        
+        self.equivariant_mlp = EquivariantMLP(
+            d_model, n_coord_sets, proj_sets=proj_sets
+        )
+
     def forward(self, x, h, mask):
         """
          Args:

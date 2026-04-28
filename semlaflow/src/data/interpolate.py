@@ -1,4 +1,3 @@
-from typing import Callable
 from typing import Optional
 
 from scipy.optimize import linear_sum_assignment
@@ -22,8 +21,8 @@ class MolHelper:
         x_ref = mol_ref.x[~mol_ref.mask]
         x_aligned, cost, idx = icp(x, x_ref, max_steps=max_steps)
         c = np.array(self.c[idx])
-        a = np.array(self.a[idx,:][:,idx])
-        return MolHelper(x_aligned, c, a, self.mask[:len(x_aligned)], self.vocab), cost
+        a = np.array(self.a[idx, :][:, idx])
+        return MolHelper(x_aligned, c, a, self.mask[: len(x_aligned)], self.vocab), cost
 
     @classmethod
     def create_from_batch(cls, batch, vocab):
@@ -43,7 +42,6 @@ class MolHelper:
         return (~self.mask).sum()
 
 
-
 def icp(x, x_ref, max_steps=1, use_neighbors=False):
     """
     Perform the Iterative Closest Point (ICP) algorithm to align `x` to `x_ref`.
@@ -58,7 +56,7 @@ def icp(x, x_ref, max_steps=1, use_neighbors=False):
     max_steps : int
         The maximum number of iterations to run the ICP algorithm.
     use_neighbors: bool, optional
-        If True, use 4 neighbors to estimate the context of an atom 
+        If True, use 4 neighbors to estimate the context of an atom
         Defaults to False
 
     Returns
@@ -75,28 +73,28 @@ def icp(x, x_ref, max_steps=1, use_neighbors=False):
     _x = _x - _x.mean(0, keepdims=True)
     com_y = _y.mean(0, keepdims=True)
     _y = _y - com_y
-    cost = (((_x - _y)**2).sum(-1)**0.5).sum()
+    cost = (((_x - _y) ** 2).sum(-1) ** 0.5).sum()
 
     idx = np.arange(len(_y))
     for i in range(max_steps):
-        cost_matrix = ((_x[:,None] - _y[None])**2).sum(-1)**0.5
-        
+        cost_matrix = ((_x[:, None] - _y[None]) ** 2).sum(-1) ** 0.5
+
         # add neighbors info
-        cx = ((_x[:,None] - _x[None])**2).sum(-1)
-        cy = ((_y[:,None] - _y[None])**2).sum(-1)
-        cx = np.sort(cx, axis=1)[...,:5].sum(axis=1)[:,None]
-        cy = np.sort(cy, axis=1)[...,:5].sum(axis=1)[None]
+        cx = ((_x[:, None] - _x[None]) ** 2).sum(-1)
+        cy = ((_y[:, None] - _y[None]) ** 2).sum(-1)
+        cx = np.sort(cx, axis=1)[..., :5].sum(axis=1)[:, None]
+        cy = np.sort(cy, axis=1)[..., :5].sum(axis=1)[None]
         cost_matrix += np.abs(cx**0.5 - cy**0.5)
 
         _, permuted_idxs = linear_sum_assignment(cost_matrix)
 
         _y = _y[permuted_idxs]
         idx = idx[permuted_idxs]
-    
+
         rot, _ = Rotation.align_vectors(_x, _y)
         _y = rot.apply(_y)
         com_y = rot.apply(com_y)
-        new_cost = (((_x - _y)**2).sum(-1)**0.5).sum()
+        new_cost = (((_x - _y) ** 2).sum(-1) ** 0.5).sum()
         if np.abs(new_cost - cost) < 1e-3:
             break
         cost = new_cost
@@ -119,39 +117,44 @@ class NoiseSampler:
         self.symmetric_adj = symmetric_adj
         self.n_atom_types_min = vocab.atom_map[vocab.atom_map > 0].min()
         self.n_atom_types_max = vocab.atom_map[vocab.atom_map > 0].max()
-        
+
         self.n_charge_types_min = vocab.charge_map[vocab.charge_map > 0].min()
         self.n_charge_types_max = vocab.charge_map[vocab.charge_map > 0].max()
-        
+
         self.n_bond_types_min = vocab.bond_map[vocab.bond_map >= 0].min()
         self.n_bond_types_max = vocab.bond_map[vocab.bond_map >= 0].max()
 
-    
     def sample(self, n_atoms: int):
         x_0 = torch.randn(n_atoms, 3)
         # if self.scale_ot:
         #    x_0 = x_0 * np.log(n_atoms + 1) * self.scale_ot_factor
-            
-        a_0 = torch.randint(self.n_atom_types_min, self.n_atom_types_max+1, (n_atoms,1))
+
+        a_0 = torch.randint(
+            self.n_atom_types_min, self.n_atom_types_max + 1, (n_atoms, 1)
+        )
         if self.sample_charges:
-            c_0 = torch.randint(self.n_charge_types_min, self.n_charge_types_max + 1, (n_atoms,1))
+            c_0 = torch.randint(
+                self.n_charge_types_min, self.n_charge_types_max + 1, (n_atoms, 1)
+            )
         else:
             c_0 = torch.ones_like(a_0) * self.vocab.charge_map[0]
-            
+
         if self.symmetric_adj:
             adj_0 = torch.zeros((n_atoms, n_atoms), dtype=a_0.dtype)
             rows, cols = torch.triu_indices(n_atoms, n_atoms, offset=1)
-            values = torch.randint(self.n_bond_types_min, self.n_bond_types_max + 1, (len(rows),))
+            values = torch.randint(
+                self.n_bond_types_min, self.n_bond_types_max + 1, (len(rows),)
+            )
             adj_0[rows, cols] = values
             adj_0[cols, rows] = values
         else:
-            adj_0 = torch.randint(self.n_bond_types_min, self.n_bond_types_max + 1, (n_atoms,n_atoms))
-            
+            adj_0 = torch.randint(
+                self.n_bond_types_min, self.n_bond_types_max + 1, (n_atoms, n_atoms)
+            )
+
         return x_0, torch.cat((a_0, c_0), -1), adj_0
 
-
     def sample_batch(self, n_atoms: list):
-        batch = []
         n_examples = len(n_atoms)
         max_n_atoms = max(n_atoms)
         x = torch.zeros((n_examples, max_n_atoms, 3), dtype=torch.float32)
@@ -160,12 +163,12 @@ class NoiseSampler:
         mask = torch.zeros((n_examples, max_n_atoms), dtype=torch.bool)
         for i, na in enumerate(n_atoms):
             _x, _c, _a = self.sample(na)
-            x[i, :len(_x)] = _x
-            c[i, :len(_c)] = _c 
-            a[i, :len(_a), :len(_a)] = _a
-            mask[i, len(_x):] = True
+            x[i, : len(_x)] = _x
+            c[i, : len(_c)] = _c
+            a[i, : len(_a), : len(_a)] = _a
+            mask[i, len(_x) :] = True
 
-        pair_mask = torch.logical_or(mask[...,None], mask[:,None])
+        pair_mask = torch.logical_or(mask[..., None], mask[:, None])
         x[mask] = self.vocab.padding
         c[mask] = self.vocab.padding
         a[pair_mask] = self.vocab.padding
@@ -194,13 +197,13 @@ class GeometricInterpolant:
         ----------
         batch_mols : dict
             A dictionary containing molecular data with the following keys:
-            - `x` : torch.tensor 
+            - `x` : torch.tensor
                 A (N, 3) array representing atomic coordinates of the molecules.
-            - `c` : torch.tensor 
+            - `c` : torch.tensor
                 A (N, 2) array representing atomic types and charges.
-            - `a` : torch.tensor 
+            - `a` : torch.tensor
                 A (N, N) array representing adjacency matrix.
-            - `mask` : torch.tensor 
+            - `mask` : torch.tensor
                 A (N,) array representing mask indicating valid entries in the batch. (0 keep, 1 mask)
         batch_mols_ref : dict
             A dictionary containing reference molecular data with the same keys and structure as `batch_mols`.
@@ -221,7 +224,6 @@ class GeometricInterpolant:
         aa = torch.ones_like(batch_mols["a"]) * self.vocab.padding
         mask = batch_mols["mask"]
 
-
         if self.batch_ot:
             mols_aligned = {}
             cost_matrix = np.zeros((len(mols_ref), len(mols)), dtype=np.float32)
@@ -229,22 +231,26 @@ class GeometricInterpolant:
                 for j, m in enumerate(mols):
                     m_aligned, cost = m.align(m_ref, max_steps=self.max_steps)
                     cost_matrix[i, j] = cost
-                    mols_aligned[(i,j)] = m_aligned
-                    
-            row_idx, col_idx = linear_sum_assignment(cost_matrix)            
+                    mols_aligned[(i, j)] = m_aligned
+
+            row_idx, col_idx = linear_sum_assignment(cost_matrix)
             for i, j in zip(row_idx, col_idx):
-                m_aligned = mols_aligned[(i,j)]
-                xa[i, :len(m_aligned)] = torch.tensor(m_aligned.x, dtype=xa.dtype)
-                ca[i, :len(m_aligned)] = torch.tensor(m_aligned.c, dtype=ca.dtype)
-                aa[i, :len(m_aligned), :len(m_aligned)] = torch.tensor(m_aligned.a, dtype=aa.dtype)
- 
+                m_aligned = mols_aligned[(i, j)]
+                xa[i, : len(m_aligned)] = torch.tensor(m_aligned.x, dtype=xa.dtype)
+                ca[i, : len(m_aligned)] = torch.tensor(m_aligned.c, dtype=ca.dtype)
+                aa[i, : len(m_aligned), : len(m_aligned)] = torch.tensor(
+                    m_aligned.a, dtype=aa.dtype
+                )
+
         else:
             for i, (m_ref, m) in enumerate(zip(mols_ref, mols)):
                 m_aligned, cost = m.align(m_ref, max_steps=self.max_steps)
-                xa[i, :len(m_aligned)] = torch.tensor(m_aligned.x, dtype=xa.dtype)
-                ca[i, :len(m_aligned)] = torch.tensor(m_aligned.c, dtype=ca.dtype)
-                aa[i, :len(m_aligned), :len(m_aligned)] = torch.tensor(m_aligned.a, dtype=aa.dtype)
-        
+                xa[i, : len(m_aligned)] = torch.tensor(m_aligned.x, dtype=xa.dtype)
+                ca[i, : len(m_aligned)] = torch.tensor(m_aligned.c, dtype=ca.dtype)
+                aa[i, : len(m_aligned), : len(m_aligned)] = torch.tensor(
+                    m_aligned.a, dtype=aa.dtype
+                )
+
         return {"x": xa, "c": ca, "a": aa, "mask": mask}
 
     def __call__(self, mols0, mols1, t):
@@ -252,25 +258,25 @@ class GeometricInterpolant:
 
     def interpolate(self, mols0, mols1, t):
         """
-        Interpolate a batch of molecules from mols0 and mols1. 
+        Interpolate a batch of molecules from mols0 and mols1.
         First mols0 is aligned to best match mols1.
 
         Parameters
         ----------
         mols0 : dict
             A dictionary containing molecular data with the following keys:
-            - `x` : torch.tensor 
+            - `x` : torch.tensor
                 A (N, 3) array representing atomic coordinates of the molecules.
-            - `c` : torch.tensor 
+            - `c` : torch.tensor
                 A (N, 2) array representing atomic types and charges.
-            - `a` : torch.tensor 
+            - `a` : torch.tensor
                 A (N, N) array representing adjacency matrix.
-            - `mask` : torch.tensor 
+            - `mask` : torch.tensor
                 A (N,) array representing mask indicating valid entries in the batch. (0 keep, 1 mask)
         mols1 : dict
             A dictionary containing reference molecular data with the same keys and structure as `batch_mols`.
 
-        t: torch.tensor 
+        t: torch.tensor
             A (N,) array containing values in [0,1]
 
         Returns
@@ -286,37 +292,41 @@ class GeometricInterpolant:
         tx = t.view((-1,) + (1,) * (len(mols0_aligned["x"].shape) - 1))
         tc = t.view((-1,) + (1,) * (len(mols0_aligned["c"].shape) - 1))
         ta = t.view((-1,) + (1,) * (len(mols0_aligned["a"].shape) - 1))
-                    
-        xt = mols0_aligned["x"] * (1-tx) + mols1["x"] * tx
+
+        xt = mols0_aligned["x"] * (1 - tx) + mols1["x"] * tx
         xt = xt + torch.randn_like(xt) * self.coord_noise_std
 
         cat_mask = torch.rand_like(mols1["c"].float()) > tc
         ct = mols1["c"].detach().clone()
         ct[cat_mask] = mols0_aligned["c"][cat_mask]
 
-
         cat_mask = torch.rand_like(mols1["a"].float()) > ta
         at = mols1["a"].detach().clone()
         at[cat_mask] = mols0_aligned["a"][cat_mask]
 
         mask = mols1["mask"]
-      
-        pair_mask = torch.logical_or(mask[...,None], mask[:,None])
+
+        pair_mask = torch.logical_or(mask[..., None], mask[:, None])
         xt[mask] = self.vocab.padding
         ct[mask] = self.vocab.padding
         at[pair_mask] = self.vocab.padding
         molst = {"x": xt, "c": ct, "a": at, "mask": mask}
         return mols0_aligned, molst
-    
-    
+
+
 class TimeSampler:
-    def __init__(self,time_alpha: float = 1.0, time_beta: float = 1.0, fixed_time: Optional[float] = None):
+    def __init__(
+        self,
+        time_alpha: float = 1.0,
+        time_beta: float = 1.0,
+        fixed_time: Optional[float] = None,
+    ):
         if fixed_time is not None and (fixed_time < 0 or fixed_time > 1):
-            raise ValueError(f"fixed_time must be between 0 and 1 if provided.")
+            raise ValueError("fixed_time must be between 0 and 1 if provided.")
         if fixed_time is None:
             self.time_dist = torch.distributions.Beta(time_alpha, time_beta)
         self.fixed_time = fixed_time
-    
+
     def sample_time(self, batch_size: int = 1) -> torch.tensor:
         if self.fixed_time:
             times = torch.tensor([self.fixed_time] * batch_size)

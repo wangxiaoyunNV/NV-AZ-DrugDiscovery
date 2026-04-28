@@ -1,7 +1,6 @@
 from rdkit import Chem
 from rdkit.Chem import AllChem
 from rdkit.Geometry import Point3D
-from rdkit import RDLogger
 
 import numpy as np
 import torch
@@ -13,30 +12,30 @@ def cloud2mol(x, c, a):
         atom = Chem.Atom(int(atom_num))
         atom.SetFormalCharge(int(charge))
         mol.AddAtom(atom)
-        
+
     frontier = set()
     for i, j in np.vstack(np.where(a)).T:
         if i == j:
             continue
-        if (i,j) in frontier:
+        if (i, j) in frontier:
             continue
-        if (j,i) in frontier:
+        if (j, i) in frontier:
             continue
-        if a[i,j] == 1:
+        if a[i, j] == 1:
             bt = Chem.BondType.SINGLE
-        elif a[i,j] == 2:
+        elif a[i, j] == 2:
             bt = Chem.BondType.DOUBLE
-        elif a[i,j] == 3:
+        elif a[i, j] == 3:
             bt = Chem.BondType.TRIPLE
-        elif a[i,j] == 4:
+        elif a[i, j] == 4:
             bt = Chem.BondType.AROMATIC
         else:
             continue
-            
-        mol.AddBond(int(i),int(j),order=bt)
-        frontier.add((i,j))
-        frontier.add((j,i))
-    
+
+        mol.AddBond(int(i), int(j), order=bt)
+        frontier.add((i, j))
+        frontier.add((j, i))
+
     conf = Chem.Conformer()
     for i, p in enumerate(x):
         point = Point3D(float(p[0]), float(p[1]), float(p[2]))
@@ -52,7 +51,7 @@ def to_rdkit(x, c, a):
     A = np.vstack(a)
     mols = []
     eg = []
-    for x,c,a in zip(X, C, A):
+    for x, c, a in zip(X, C, A):
         mol = cloud2mol(x, c, a)
         # mol = pos2mol(x, c[...,0], c[...,1])
         try:
@@ -65,13 +64,13 @@ def to_rdkit(x, c, a):
                 Chem.SanitizeMol(_mol)
         except Exception:
             mol = None
-        
+
         if mol is not None:
             mols.append(mol)
         else:
             continue
-    
-        try:        
+
+        try:
             mmprop = AllChem.MMFFGetMoleculeProperties(mol)
             mmff94 = AllChem.MMFFGetMoleculeForceField(mol, mmprop)
             e = mmff94.CalcEnergy()
@@ -85,8 +84,12 @@ def to_rdkit(x, c, a):
 
 
 def prepare_input(batch, t, vocab):
-    h = torch.nn.functional.one_hot(batch["c"][...,0], num_classes=len(vocab.atom_types)+1)
-    h2 = torch.nn.functional.one_hot(batch["c"][...,1], num_classes=len(vocab.charge_types)+1)
+    h = torch.nn.functional.one_hot(
+        batch["c"][..., 0], num_classes=len(vocab.atom_types) + 1
+    )
+    h2 = torch.nn.functional.one_hot(
+        batch["c"][..., 1], num_classes=len(vocab.charge_types) + 1
+    )
     # h = torch.cat((h1, h2), -1)
     e = torch.nn.functional.one_hot(batch["a"], num_classes=len(vocab.bond_types))
     t = t.view(-1, 1, 1).expand(-1, h.size(1), -1)
@@ -95,31 +98,39 @@ def prepare_input(batch, t, vocab):
 
 
 def filter_based_on_atomtype(batch_data, vocab):
-    
+
     filtered_data = {}
     known_types = torch.tensor(list(vocab.atom_num_types))
-    type_mask = torch.isin(batch_data['c'][:,:,0], known_types)
+    type_mask = torch.isin(batch_data["c"][:, :, 0], known_types)
     for k in batch_data:
-        if k == 'a':
-            if batch_data['a']:
-                filtered_data[k] = batch_data[k][:,type_mask.squeeze(0)][:,:,type_mask.squeeze(0)]
+        if k == "a":
+            if batch_data["a"]:
+                filtered_data[k] = batch_data[k][:, type_mask.squeeze(0)][
+                    :, :, type_mask.squeeze(0)
+                ]
             else:
-                filtered_data['a'] = None
+                filtered_data["a"] = None
         else:
             filtered_data[k] = batch_data[k][type_mask].unsqueeze(0)
-                
+
     return filtered_data
 
 
-def prepare_protein_input(batch, vocab):        
-    features = torch.nn.functional.one_hot(batch["c"][...,0], num_classes=len(vocab.atom_types)+1)
-    h2 = torch.nn.functional.one_hot(batch["c"][...,1], num_classes=len(vocab.charge_types)+1)
+def prepare_protein_input(batch, vocab):
+    features = torch.nn.functional.one_hot(
+        batch["c"][..., 0], num_classes=len(vocab.atom_types) + 1
+    )
+    h2 = torch.nn.functional.one_hot(
+        batch["c"][..., 1], num_classes=len(vocab.charge_types) + 1
+    )
     # h = torch.cat((h1, h2), -1)
     # e = torch.nn.functional.one_hot(batch["a"], num_classes=len(vocab.bond_types))
     return batch["x"], features, h2, None, batch["mask"]
 
 
-def _uniform_sample_step(curr_dist, pred_dist, t, step_size, cat_noise=1, eps=1e-5, return_distr=False):
+def _uniform_sample_step(
+    curr_dist, pred_dist, t, step_size, cat_noise=1, eps=1e-5, return_distr=False
+):
     n_categories = pred_dist.size(-1)
 
     curr = torch.argmax(curr_dist, dim=-1).unsqueeze(-1)
@@ -132,7 +143,7 @@ def _uniform_sample_step(curr_dist, pred_dist, t, step_size, cat_noise=1, eps=1e
     noise[times + step_size < 1.0] = cat_noise
 
     # Off-diagonal step probs
-    mult = ((1 + ((2 * noise) * (n_categories - 1) * times)) / (1 - times))
+    mult = (1 + ((2 * noise) * (n_categories - 1) * times)) / (1 - times)
     first_term = step_size * mult * pred_dist
     second_term = step_size * noise * pred_probs_curr
     step_probs = (first_term + second_term).clamp(max=1.0)
@@ -145,5 +156,8 @@ def _uniform_sample_step(curr_dist, pred_dist, t, step_size, cat_noise=1, eps=1e
     # Sample and convert back to one-hot so that all strategies represent data the same way
     samples = torch.distributions.Categorical(step_probs).sample()
     if return_distr:
-        return torch.nn.functional.one_hot(samples, num_classes=n_categories), step_probs
+        return (
+            torch.nn.functional.one_hot(samples, num_classes=n_categories),
+            step_probs,
+        )
     return torch.nn.functional.one_hot(samples, num_classes=n_categories)

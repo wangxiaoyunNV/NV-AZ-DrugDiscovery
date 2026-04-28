@@ -1,6 +1,8 @@
 # NV-AZ-DrugDiscovery
 
-Official codebase for the paper \_\_\_\_
+Codebase for a forthcoming paper on inference-time energy guidance for
+structure-based drug design. Citation details and DOI will be added once they
+are available.
 
 In this work, we propose a novel method to apply energy guidance solely at inference time to improve generation quality in structure based drug design without the need to retrain the backbone model itself. This modular approach allows researchers to swap out different energy guidance mechanisms as well as backbone models.
 

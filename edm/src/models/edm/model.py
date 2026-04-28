@@ -16,7 +16,9 @@ class Phi_e(torch.nn.Module):
         self.silu1 = torch.nn.SiLU()
         self.linear2 = torch.nn.Linear(feature_dim, feature_dim)
         if use_norm:
-            self.lnorm = torch.nn.LayerNorm(feature_dim)  # for stability-not in the original paper
+            self.lnorm = torch.nn.LayerNorm(
+                feature_dim
+            )  # for stability-not in the original paper
         else:
             self.lnorm = lambda x: x
         self.silu2 = torch.nn.SiLU()
@@ -80,7 +82,9 @@ class Phi_x(torch.nn.Module):
         self.silu1 = torch.nn.SiLU()
         self.linear2 = torch.nn.Linear(feature_dim, feature_dim)
         if use_norm:
-            self.lnorm = torch.nn.LayerNorm(feature_dim)  # for stability-not in the original paper
+            self.lnorm = torch.nn.LayerNorm(
+                feature_dim
+            )  # for stability-not in the original paper
         else:
             self.lnorm = lambda x: x
         self.silu2 = torch.nn.SiLU()
@@ -110,8 +114,12 @@ class PosLayer(torch.nn.Module):
         h: B x Max_cardinality x feature_dim
         mask: B x Max_cardinality - 0 means keep, 1 means ignore
         """
-        rel_distance = x.unsqueeze(2) - x.unsqueeze(1)  # B x Max_cardinality x Max_cardinality x 3
-        squared_distance = (rel_distance**2).sum(-1)  # B x Max_cardinality x Max_cardinality
+        rel_distance = x.unsqueeze(2) - x.unsqueeze(
+            1
+        )  # B x Max_cardinality x Max_cardinality x 3
+        squared_distance = (rel_distance**2).sum(
+            -1
+        )  # B x Max_cardinality x Max_cardinality
         squared_distance = torch.clip(squared_distance, 0.0, 30.0)
         if self.normalization == "neighbors":
             den = (~mask).sum(-1).unsqueeze(-1).unsqueeze(-1).unsqueeze(-1).float()
@@ -124,7 +132,9 @@ class PosLayer(torch.nn.Module):
             #    rel_distance / (1 + (squared_distance.unsqueeze(-1) + 1e-8) ** 0.5),
             #    rel_distance,
             # )
-            rel_distance = rel_distance / (1 + (squared_distance.unsqueeze(-1) + 1e-6) ** 0.5)
+            rel_distance = rel_distance / (
+                1 + (squared_distance.unsqueeze(-1) + 1e-6) ** 0.5
+            )
         else:
             raise ValueError(f"Normalization={self.normalization} not supported")
 
@@ -139,7 +149,9 @@ class PosLayer(torch.nn.Module):
         h_cat_flat = h_cat.view(
             (h_cat.shape[0], -1) + h_cat.shape[3:]
         )  # B x (Max_cardinality^2) x (feature_dim*2 + 2)
-        pair_mask_flat = pair_mask.view((h_cat.shape[0], -1))  # B x (Max_cardinality^2) x 1
+        pair_mask_flat = pair_mask.view(
+            (h_cat.shape[0], -1)
+        )  # B x (Max_cardinality^2) x 1
 
         h_scatter, batch_idx = dense2scatter(
             h_cat_flat, pair_mask_flat
@@ -169,8 +181,12 @@ class FeatureLayer(torch.nn.Module):
         mask: B x Max_cardinality - 0 means keep, 1 means ignore
         """
 
-        rel_distance = x.unsqueeze(2) - x.unsqueeze(1)  # B x Max_cardinality x Max_cardinality x 3
-        squared_distance = (rel_distance**2).sum(-1)  # B x Max_cardinality x Max_cardinality
+        rel_distance = x.unsqueeze(2) - x.unsqueeze(
+            1
+        )  # B x Max_cardinality x Max_cardinality x 3
+        squared_distance = (rel_distance**2).sum(
+            -1
+        )  # B x Max_cardinality x Max_cardinality
         squared_distance = torch.clip(squared_distance, 0.0, 30.0)
 
         # add squared distance to h
@@ -183,7 +199,9 @@ class FeatureLayer(torch.nn.Module):
         h_cat_flat = h_cat.view(
             (h_cat.shape[0], -1) + h_cat.shape[3:]
         )  # B x (Max_cardinality^2) x (feature_dim*2 + 2)
-        pair_mask_flat = pair_mask.view((h_cat.shape[0], -1))  # B x (Max_cardinality^2) x 1
+        pair_mask_flat = pair_mask.view(
+            (h_cat.shape[0], -1)
+        )  # B x (Max_cardinality^2) x 1
 
         h_scatter, batch_idx = dense2scatter(
             h_cat_flat, pair_mask_flat
@@ -194,7 +212,9 @@ class FeatureLayer(torch.nn.Module):
         h_neighs, _ = scatter2dense(e * m, batch_idx, pair_mask)
         h_neighs = h_neighs.view(h_cat.shape[:-1] + (-1,))
         # mask self
-        diag_mask = (1 - torch.eye(h_neighs.shape[1]).to(h_neighs)).unsqueeze(0).unsqueeze(-1)
+        diag_mask = (
+            (1 - torch.eye(h_neighs.shape[1]).to(h_neighs)).unsqueeze(0).unsqueeze(-1)
+        )
         h_neighs = (h_neighs * diag_mask).sum(-2)
         h_all = torch.cat((h, h_neighs), -1)
         h_all_scatter, batch_idx = dense2scatter(h_all, mask)
@@ -221,7 +241,9 @@ class SinusoidalPosEmb(torch.nn.Module):
 
 
 class EDM(torch.nn.Module):
-    def __init__(self, n_real, n_classes, feature_dim=256, L=1, normalization="neighbors"):
+    def __init__(
+        self, n_real, n_classes, feature_dim=256, L=1, normalization="neighbors"
+    ):
         super().__init__()
         assert normalization in ["neighbors", "distance"]
         self.n_real = n_real
@@ -241,7 +263,9 @@ class EDM(torch.nn.Module):
         self.pos_layers = torch.nn.ModuleList(
             [PosLayer(feature_dim, normalization) for _ in range(L)]
         )
-        self.feat_layers = torch.nn.ModuleList([FeatureLayer(feature_dim) for _ in range(L)])
+        self.feat_layers = torch.nn.ModuleList(
+            [FeatureLayer(feature_dim) for _ in range(L)]
+        )
 
     def forward(self, x, t, mask):
         x1 = x[..., :3]
@@ -262,28 +286,27 @@ class EDM(torch.nn.Module):
             x1, h1 = xn, hn
         return [x1, torch.nn.functional.log_softmax(self.atom_project(h1), dim=-1)]
 
-
     def get_output_and_jacobian(self, x, t, mask):
         x_pos = torch.clone(x[..., :3]).requires_grad_(True)
-        x_cat = x[...,3]
+        x_cat = x[..., 3]
         x_shape = x_pos.shape
         size = np.prod(x_shape[:-1])
         dim = x_shape[-1]
-    
+
         # Disable the gradient for the model's weights
         require_grad_params = {}
         for i, p in enumerate(self.parameters()):
             require_grad_params[i] = p.requires_grad
             p.requires_grad_(False)
-        
+
         x_jacob = torch.zeros((size, dim, dim), dtype=x.dtype, device=x.device)
-        y, y_cat = self(torch.cat((x_pos, x_cat[...,None]), -1), t, mask)
-        
+        y, y_cat = self(torch.cat((x_pos, x_cat[..., None]), -1), t, mask)
+
         for i in range(dim):
             x_pos.grad = torch.zeros_like(x_pos)
             y.view(-1, dim)[:, i].sum().backward(retain_graph=True)
             x_jacob[:, i] = x_pos.grad.view(-1, dim)
-    
+
         # Enable the gradient for the model's weights
         for i, p in enumerate(self.parameters()):
             p.requires_grad_(require_grad_params[i])

@@ -2,7 +2,7 @@ from glob import glob
 
 import gzip
 import sys
-import pickle 
+import pickle
 
 from rdkit import Chem, RDLogger
 from rdkit.Chem import Crippen
@@ -170,7 +170,7 @@ class DataProcessing:
 
 
 if __name__ == "__main__":
-    dataset_path = sys.argv[1] # Path containining sdf.gz files
+    dataset_path = sys.argv[1]  # Path containining sdf.gz files
     proc_id, n_procs = 0, 1
     if len(sys.argv) == 4:
         proc_id, n_procs = int(sys.argv[1]), int(sys.argv[2])

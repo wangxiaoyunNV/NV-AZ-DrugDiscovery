@@ -23,6 +23,7 @@ def remove_fragments(insdf, outsdf):
 
 if __name__ == "__main__":
     import sys
+
     insdf = sys.argv[1]
     outsdf = sys.argv[2]
     remove_fragments(insdf, outsdf)

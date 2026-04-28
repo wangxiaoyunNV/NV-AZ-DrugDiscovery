@@ -42,32 +42,39 @@ class Adam:
             if key not in self.m:
                 self.m[key] = torch.zeros_like(grads[key])
                 self.v[key] = torch.zeros_like(grads[key])
-                self.t[key] = torch.ones((len(grads[key]), ) + (1,) * (len(grads[key].shape)-1), device=grads[key].device)
+                self.t[key] = torch.ones(
+                    (len(grads[key]),) + (1,) * (len(grads[key].shape) - 1),
+                    device=grads[key].device,
+                )
 
         # Increment time step
         updated_params = {}
 
         for key in params:
             dims = tuple(range(1, len(grads[key].shape)))
-            skip_update = torch.all(torch.abs(grads[key]) < 1e-8, dim=dims, keepdim=True)
+            skip_update = torch.all(
+                torch.abs(grads[key]) < 1e-8, dim=dims, keepdim=True
+            )
             skip_update = skip_update.float()
 
             # Update biased first and second moment estimates
             m_update = self.beta1 * self.m[key] + (1 - self.beta1) * grads[key]
-            v_update = self.beta2 * self.v[key] + (1 - self.beta2) * grads[key]**2
+            v_update = self.beta2 * self.v[key] + (1 - self.beta2) * grads[key] ** 2
 
             self.m[key] = (1 - skip_update) * m_update + skip_update * self.m[key]
             self.v[key] = (1 - skip_update) * v_update + skip_update * self.v[key]
 
             # Correct bias in the first and second moment
-            m_hat = self.m[key] / (1 - self.beta1**self.t[key])
-            v_hat = self.v[key] / (1 - self.beta2**self.t[key])
+            m_hat = self.m[key] / (1 - self.beta1 ** self.t[key])
+            v_hat = self.v[key] / (1 - self.beta2 ** self.t[key])
 
             # Update parameters
-            ug = m_hat / (v_hat ** 0.5 + self.epsilon)
+            ug = m_hat / (v_hat**0.5 + self.epsilon)
             # updated_params[key] = params[key] - self.learning_rate * ug * (1 - skip_update)
             # see Eq.7 of Energy Guided Diffusion for Generating Neurally Exciting Images
-            updated_params[key] = params[key] + self.learning_rate * ug * (1 - skip_update) 
-            self.t[key] += (1 - skip_update)
+            updated_params[key] = params[key] + self.learning_rate * ug * (
+                1 - skip_update
+            )
+            self.t[key] += 1 - skip_update
 
         return updated_params

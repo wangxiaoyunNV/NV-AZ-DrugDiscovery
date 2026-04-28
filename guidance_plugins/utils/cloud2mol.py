@@ -11,7 +11,6 @@ from rdkit import RDLogger
 from openbabel import openbabel as ob
 from openbabel import pybel
 
-
 RDLogger.DisableLog("rdApp.*")
 pybel.ob.obErrorLog.StopLogging()
 
@@ -68,7 +67,7 @@ def cloud2mol(
             ff_props = AllChem.MMFFGetMoleculeProperties(rdkit_mol)
             ff = AllChem.MMFFGetMoleculeForceField(rdkit_mol, ff_props)
             energy = ff.CalcEnergy()
-    except BaseException as err:
+    except BaseException:
         rdkit_mol = None
     return rdkit_mol, mol_b, energy
 

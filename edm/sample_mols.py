@@ -220,7 +220,9 @@ if __name__ == "__main__":
         guidance_on_x0=args.x0_guidance,
     )
     samples[..., 3] = INV_ATOM_DICT[samples[..., 3].astype(np.int32)]
-    out_fn_prefix = f"unconditional_{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}_{args.start_t}"
+    out_fn_prefix = (
+        f"unconditional_{n_mols:02d}_{n_atoms:02d}_{args.beta:.2f}_{args.start_t}"
+    )
     fn_count = 0
     while os.path.exists(str(out_dir / f"{out_fn_prefix}_{fn_count:03d}.npy")):
         fn_count += 1

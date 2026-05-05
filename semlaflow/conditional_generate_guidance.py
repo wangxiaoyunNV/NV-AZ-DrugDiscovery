@@ -249,6 +249,18 @@ def get_args():
         default=False,
         help="Disable guidance if this flag is set.",
     )
+    parser.add_argument(
+        "--protein-ids",
+        nargs="+",
+        default=None,
+        help="Optional protein IDs to generate. Defaults to all IDs with protein.pdb files.",
+    )
+    parser.add_argument(
+        "--max-proteins",
+        type=int,
+        default=None,
+        help="Optional cap on the number of proteins processed after filtering.",
+    )
 
     return parser.parse_args()
 
@@ -269,6 +281,34 @@ if __name__ == "__main__":
     model = model.to(device)
     dataset = np.load("cache/pdbbind_test.npy", allow_pickle=True)[()]
     pids = sorted(list(dataset.keys()))
+    if args.protein_ids is not None:
+        requested_pids = set(args.protein_ids)
+        missing_from_cache = sorted(requested_pids - set(pids))
+        if missing_from_cache:
+            raise ValueError(
+                "Requested protein IDs are missing from cache/pdbbind_test.npy: "
+                + ", ".join(missing_from_cache)
+            )
+        pids = [pid for pid in pids if pid in requested_pids]
+
+    missing_protein_files = [
+        pid for pid in pids if not (protein_prefix / pid / "protein.pdb").exists()
+    ]
+    if missing_protein_files:
+        print(
+            "Skipping protein IDs without protein.pdb under "
+            f"{protein_prefix}: {missing_protein_files[:10]}"
+            + (" ..." if len(missing_protein_files) > 10 else "")
+        )
+        pids = [pid for pid in pids if pid not in set(missing_protein_files)]
+
+    if args.max_proteins is not None:
+        pids = pids[: args.max_proteins]
+    if not pids:
+        raise ValueError(
+            f"No proteins to process. Check --proteins_path ({protein_prefix}) "
+            "or pass --protein-ids for IDs present in both the cache and protein directory."
+        )
 
     batch = np.array_split(np.arange(len(pids)), n_gpus)[gpu_id]
     pids = [pids[i] for i in batch]
